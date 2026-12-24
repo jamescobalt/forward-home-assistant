@@ -1,0 +1,5 @@
+pytest-homeassistant-custom-component==0.13.375
+jsonschema
+ruff
+# Home Assistant pins this and pip does not know: its harness needs the pinned one.
+habluetooth==7.1.2

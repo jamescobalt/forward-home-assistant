@@ -1,0 +1,142 @@
+"""The home as Forward is told it: what is exposed to Assist, and nothing else."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from homeassistant.components.homeassistant.exposed_entities import (
+    async_listen_entity_updates,
+    async_should_expose,
+)
+from homeassistant.const import ATTR_DEVICE_CLASS, EVENT_STATE_CHANGED
+from homeassistant.core import (
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+
+from .const import ASSISTANT
+
+
+@callback
+def told(hass: HomeAssistant, state: State) -> dict[str, str] | None:
+    """One entity as Forward is told it, or nothing when it is not exposed."""
+    if not async_should_expose(hass, ASSISTANT, state.entity_id):
+        return None
+    entry = er.async_get(hass).async_get(state.entity_id)
+    area = entry.area_id if entry else None
+    if area is None and entry and entry.device_id:
+        device = dr.async_get(hass).async_get(entry.device_id)
+        area = device.area_id if device else None
+    kind = state.attributes.get(ATTR_DEVICE_CLASS)
+    return {
+        "id": state.entity_id,
+        "name": state.name,
+        "domain": state.domain,
+        "state": state.state,
+        **({"kind": str(kind)} if kind else {}),
+        **({"area": area} if area else {}),
+    }
+
+
+@callback
+def entities(hass: HomeAssistant) -> dict[str, dict[str, str]]:
+    """Every exposed entity, by its id."""
+    return {
+        each["id"]: each
+        for state in hass.states.async_all()
+        if (each := told(hass, state)) is not None
+    }
+
+
+@callback
+def areas(hass: HomeAssistant) -> list[dict[str, str]]:
+    """The home's areas, which are Forward's rooms."""
+    return [
+        {"id": area.id, "name": area.name}
+        for area in ar.async_get(hass).async_list_areas()
+    ]
+
+
+@callback
+def people(hass: HomeAssistant) -> list[dict[str, str]]:
+    """Who lives here, by name alone, so the User can say which is them."""
+    return [
+        {"id": state.entity_id, "name": state.name}
+        for state in hass.states.async_all("person")
+    ]
+
+
+@callback
+def follow(
+    hass: HomeAssistant, tell: Callable[[dict[str, Any]], None]
+) -> Callable[[], None]:
+    """Tell the whole home, then each change to it. Gives what stops it."""
+    known = entities(hass)
+    known_areas = areas(hass)
+    known_people = people(hass)
+    tell(
+        {
+            "whole": True,
+            "entities": list(known.values()),
+            "areas": known_areas,
+            "people": known_people,
+        }
+    )
+
+    @callback
+    def state_changed(event: Event[EventStateChangedData]) -> None:
+        entity_id = event.data["entity_id"]
+        new = event.data["new_state"]
+        if entity_id.startswith("person."):
+            look_again()
+            return
+        now = told(hass, new) if new is not None else None
+        if now == known.get(entity_id):
+            return
+        if now is None:
+            del known[entity_id]
+            tell({"entities": [], "gone": [entity_id]})
+            return
+        known[entity_id] = now
+        tell({"entities": [now]})
+
+    @callback
+    def look_again(_event: Event[Any] | None = None) -> None:
+        """What is exposed, called or where it is may have changed anywhere: say what differs."""
+        nonlocal known_areas, known_people
+        now, now_areas, now_people = entities(hass), areas(hass), people(hass)
+        changed = [each for key, each in now.items() if known.get(key) != each]
+        gone = [key for key in known if key not in now]
+        said: dict[str, Any] = {"entities": changed}
+        if gone:
+            said["gone"] = gone
+        if now_areas != known_areas:
+            said["areas"] = known_areas = now_areas
+        if now_people != known_people:
+            said["people"] = known_people = now_people
+        known.clear()
+        known.update(now)
+        if len(said) > 1 or changed:
+            tell(said)
+
+    stops = [
+        hass.bus.async_listen(EVENT_STATE_CHANGED, state_changed),
+        async_listen_entity_updates(hass, ASSISTANT, look_again),
+        hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, look_again),
+        hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, look_again),
+        hass.bus.async_listen(ar.EVENT_AREA_REGISTRY_UPDATED, look_again),
+    ]
+
+    @callback
+    def stop() -> None:
+        for each in stops:
+            each()
+
+    return stop

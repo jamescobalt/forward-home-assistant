@@ -1,0 +1,107 @@
+{
+  "$comment": "What Forward and its integration for Home Assistant say to each other. The same file is in both repositories, and each side's tests hold what it sends and reads to it. A change the other side cannot read raises `version`; a side that reads older versions says from which in `reads_from`.",
+  "version": 1,
+  "reads_from": 1,
+  "$defs": {
+    "version": { "type": "integer", "minimum": 1 },
+    "home": {
+      "type": "object",
+      "required": ["id", "name", "home_assistant"],
+      "properties": { "id": { "type": "string", "minLength": 1 }, "name": { "type": "string" }, "home_assistant": { "type": "string" } },
+      "additionalProperties": false
+    },
+    "entity": {
+      "type": "object",
+      "required": ["id", "name", "domain", "state"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$" },
+        "name": { "type": "string" },
+        "domain": { "type": "string" },
+        "kind": { "type": "string" },
+        "area": { "type": "string" },
+        "state": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "area": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": { "id": { "type": "string" }, "name": { "type": "string" } },
+      "additionalProperties": false
+    },
+    "person": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": { "id": { "type": "string", "pattern": "^person\\." }, "name": { "type": "string" } },
+      "additionalProperties": false
+    }
+  },
+  "messages": {
+    "GET /api/forward/hello answer": {
+      "description": "Whether Forward's integration is here, told to anyone on the network, so it names nothing of the home. `pairing` while a code is shown.",
+      "type": "object",
+      "required": ["forward", "version", "reads_from", "pairing"],
+      "properties": { "forward": { "const": true }, "version": { "$ref": "#/$defs/version" }, "reads_from": { "$ref": "#/$defs/version" }, "pairing": { "type": "boolean" } },
+      "additionalProperties": false
+    },
+    "POST /api/forward/pair request": {
+      "description": "The code Home Assistant shows, typed into Forward.",
+      "type": "object",
+      "required": ["code", "version", "reads_from"],
+      "properties": { "code": { "type": "string" }, "version": { "$ref": "#/$defs/version" }, "reads_from": { "$ref": "#/$defs/version" } },
+      "additionalProperties": false
+    },
+    "POST /api/forward/pair answer": {
+      "description": "The sign-in of the account named Forward, given once. `outside` is the address Home Assistant has away from home, if any.",
+      "type": "object",
+      "required": ["sign_in", "home"],
+      "properties": { "sign_in": { "type": "string", "minLength": 16 }, "home": { "$ref": "#/$defs/home" }, "outside": { "type": "string" } },
+      "additionalProperties": false
+    },
+    "refusal": {
+      "description": "Why something was not done, over HTTP as the body and over the WebSocket as the error's code.",
+      "type": "object",
+      "required": ["error"],
+      "properties": { "error": { "enum": ["no_code", "wrong_code", "too_many_tries", "too_old", "too_new", "bad_request"] } },
+      "additionalProperties": false
+    },
+    "forward/hello request": {
+      "type": "object",
+      "required": ["id", "type", "version", "reads_from"],
+      "properties": { "id": { "type": "integer" }, "type": { "const": "forward/hello" }, "version": { "$ref": "#/$defs/version" }, "reads_from": { "$ref": "#/$defs/version" } },
+      "additionalProperties": false
+    },
+    "forward/hello answer": {
+      "type": "object",
+      "required": ["version", "reads_from", "home"],
+      "properties": { "version": { "$ref": "#/$defs/version" }, "reads_from": { "$ref": "#/$defs/version" }, "home": { "$ref": "#/$defs/home" }, "outside": { "type": "string" } },
+      "additionalProperties": false
+    },
+    "forward/home/subscribe request": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": { "id": { "type": "integer" }, "type": { "const": "forward/home/subscribe" } },
+      "additionalProperties": false
+    },
+    "forward/home/subscribe event": {
+      "description": "The first holds everything (`whole`); each after it what is new or changed and the ids of what is no longer exposed. Areas and people are given whole when any changed.",
+      "type": "object",
+      "required": ["entities"],
+      "properties": {
+        "whole": { "const": true },
+        "entities": { "type": "array", "items": { "$ref": "#/$defs/entity" } },
+        "gone": { "type": "array", "items": { "type": "string" } },
+        "areas": { "type": "array", "items": { "$ref": "#/$defs/area" } },
+        "people": { "type": "array", "items": { "$ref": "#/$defs/person" } }
+      },
+      "additionalProperties": false
+    },
+    "forward/leave request": {
+      "description": "Disconnect: the integration takes itself and its account out of Home Assistant. The account's going closes the connection, so the close is the answer.",
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": { "id": { "type": "integer" }, "type": { "const": "forward/leave" } },
+      "additionalProperties": false
+    }
+  }
+}

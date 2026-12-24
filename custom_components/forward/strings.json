@@ -1,0 +1,29 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Forward",
+        "description": "Forward will be given an account of its own here, named Forward. It sees and controls only what you expose to Assist, under Settings, Voice assistants.\n\nHave Forward open at Settings, Integrations, Home Assistant. Next, a code is shown here to type there."
+      },
+      "expired": {
+        "title": "The code ran out",
+        "description": "A code is good for ten minutes. Submit to show a new one."
+      },
+      "tried": {
+        "title": "Too many wrong codes",
+        "description": "The code was typed wrong too often, so it is good no more. Submit to show a new one."
+      }
+    },
+    "progress": {
+      "waiting": "Type this code into Forward:\n\n# {code}\n\nIt is good for ten minutes."
+    },
+    "abort": {
+      "already_configured": "Forward is connected already. Remove it first to connect it again.",
+      "already_in_progress": "Forward is being connected in another window.",
+      "single_instance_allowed": "Forward is connected already. Remove it first to connect it again."
+    }
+  },
+  "exceptions": {
+    "no_account": { "message": "The account named Forward is gone. Remove Forward here, then connect it again." }
+  }
+}

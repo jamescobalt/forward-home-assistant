@@ -1,0 +1,36 @@
+# Forward for Home Assistant
+
+Connects [Forward](https://movemeforward.com) to your Home Assistant. Forward can then see and control what you exposed to Assist, and nothing else.
+
+## Add it
+
+You need to be an administrator of your Home Assistant, on version 2026.10 or later.
+
+1. In HACS, add `jamescobalt/forward-home-assistant` as a custom repository of the kind Integration, and download **Forward**.
+2. Restart Home Assistant.
+3. Under **Settings → Devices & services**, choose **Add integration**, then **Forward**. It shows a code, good for ten minutes and good once.
+4. In Forward, open **Settings → Integrations → Home Assistant**, choose your Home Assistant, and type the code.
+
+## What it does
+
+- It makes an account in Home Assistant named **Forward**, so what Forward does is told apart from what you do. It is an administrator's account.
+- It tells Forward the names, rooms and states of what is exposed to Assist (**Settings → Voice assistants → Expose**), and changes as they happen. Anything you do not expose, Forward is not told of.
+- It tells Forward the names of the people in your home, so you can say which is you. It does not say where anyone is.
+- Forward connects to Home Assistant. Home Assistant never calls Forward, and nothing passes through a server of Forward's.
+
+Removing the integration removes its account, and so does **Disconnect** in Forward.
+
+## Working on it
+
+`custom_components/forward/messages.json` describes every message that passes. Forward holds a copy, and both sides' tests check what they send and read against it. A change there raises its `version`; `reads_from` is the oldest version still understood.
+
+```
+python3.14 -m venv .venv
+.venv/bin/pip install -r requirements_test.txt
+.venv/bin/pytest
+.venv/bin/ruff check .
+```
+
+## Licence
+
+Mozilla Public License 2.0. See [LICENSE](LICENSE).
