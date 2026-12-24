@@ -19,8 +19,23 @@
         "domain": { "type": "string" },
         "kind": { "type": "string" },
         "area": { "type": "string" },
-        "state": { "type": "string" }
+        "state": { "type": "string" },
+        "at": { "type": "string", "description": "When it came to be so, by Home Assistant's clock." },
+        "press": { "type": "string", "description": "Which press a remote, button or doorbell last had. Its state is when." }
       },
+      "additionalProperties": false
+    },
+    "asItWas": {
+      "description": "How one thing was: its state, and what else says so, such as a lamp's brightness.",
+      "type": "object",
+      "required": ["state", "how"],
+      "properties": { "state": { "type": "string" }, "how": { "type": "object" } },
+      "additionalProperties": false
+    },
+    "kept": {
+      "type": "object",
+      "required": ["id", "before", "left"],
+      "properties": { "id": { "type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$" }, "before": { "$ref": "#/$defs/asItWas" }, "left": { "$ref": "#/$defs/asItWas" } },
       "additionalProperties": false
     },
     "area": {
@@ -62,7 +77,7 @@
       "description": "Why something was not done, over HTTP as the body and over the WebSocket as the error's code.",
       "type": "object",
       "required": ["error"],
-      "properties": { "error": { "enum": ["no_code", "wrong_code", "too_many_tries", "too_old", "too_new", "bad_request", "not_there", "cannot_do", "unavailable", "no_answer", "failed"] } },
+      "properties": { "error": { "enum": ["no_code", "wrong_code", "too_many_tries", "too_old", "too_new", "bad_request", "not_there", "cannot_do", "unavailable", "no_answer", "failed", "no_history"] } },
       "additionalProperties": false
     },
     "forward/hello request": {
@@ -73,8 +88,8 @@
     },
     "forward/hello answer": {
       "type": "object",
-      "required": ["version", "reads_from", "home"],
-      "properties": { "version": { "$ref": "#/$defs/version" }, "reads_from": { "$ref": "#/$defs/version" }, "home": { "$ref": "#/$defs/home" }, "outside": { "type": "string" } },
+      "required": ["version", "reads_from", "now", "home"],
+      "properties": { "now": { "type": "string" }, "version": { "$ref": "#/$defs/version" }, "reads_from": { "$ref": "#/$defs/version" }, "home": { "$ref": "#/$defs/home" }, "outside": { "type": "string" } },
       "additionalProperties": false
     },
     "forward/home/subscribe request": {
@@ -97,8 +112,40 @@
           "description": "The User's own presence, only when Forward said which person is them, and never anyone else's. `area` is the room a tracker of theirs gives, where one does.",
           "type": "object",
           "required": ["home"],
-          "properties": { "home": { "type": ["boolean", "null"] }, "area": { "type": "string" } },
+          "properties": { "home": { "type": ["boolean", "null"] }, "at": { "type": "string" }, "area": { "type": "string" } },
           "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "forward/home/history request": {
+      "description": "What a few things did since a moment, for the Hub to catch up on what its rules follow. Only what is exposed is given, and of people only the one Forward said is the User. `no_history` where Home Assistant stores none.",
+      "type": "object",
+      "required": ["id", "type", "entities", "since"],
+      "properties": {
+        "id": { "type": "integer" },
+        "type": { "const": "forward/home/history" },
+        "entities": { "type": "array", "maxItems": 500, "items": { "type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$" } },
+        "since": { "type": "string" },
+        "person": { "type": "string", "pattern": "^person\\." }
+      },
+      "additionalProperties": false
+    },
+    "forward/home/history answer": {
+      "description": "Each thing's state at the start and then each change, oldest first, by Home Assistant's clock.",
+      "type": "object",
+      "required": ["entities"],
+      "properties": {
+        "entities": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "object", "required": ["at", "state"], "properties": { "at": { "type": "string" }, "state": { "type": "string" }, "press": { "type": "string" } }, "additionalProperties": false }
+          }
+        },
+        "you": {
+          "type": "array",
+          "items": { "type": "object", "required": ["at", "home"], "properties": { "at": { "type": "string" }, "home": { "type": ["boolean", "null"] } }, "additionalProperties": false }
         }
       },
       "additionalProperties": false
@@ -114,6 +161,41 @@
         "action": { "type": "string" },
         "how": { "type": "object", "additionalProperties": { "type": ["string", "number"] } }
       },
+      "additionalProperties": false
+    },
+    "forward/moment/start request": {
+      "description": "Does one thing as a moment of Forward's starts, such as a Focus Session, and says what it changed so it can be put back.",
+      "type": "object",
+      "required": ["id", "type", "moment", "entity", "action"],
+      "properties": {
+        "id": { "type": "integer" },
+        "type": { "const": "forward/moment/start" },
+        "moment": { "type": "string", "description": "Forward's own name for this one, by which what it changed is found if the answer is lost." },
+        "entity": { "type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$" },
+        "action": { "type": "string" },
+        "how": { "type": "object", "additionalProperties": { "type": ["string", "number"] } }
+      },
+      "additionalProperties": false
+    },
+    "forward/moment/start answer": {
+      "description": "Each exposed thing it is about, as it was before and as it was left, those that were so already among them; `problem` when it was done only in part. Never a lock, a door or an alarm, which are never put back.",
+      "type": "object",
+      "required": ["kept"],
+      "properties": { "kept": { "type": "array", "items": { "$ref": "#/$defs/kept" } }, "problem": { "enum": ["no_answer", "failed"] } },
+      "additionalProperties": false
+    },
+    "forward/moment/back request": {
+      "description": "Puts back what a moment changed, only what is still as it was left. With nothing kept, what Home Assistant remembers of that moment.",
+      "type": "object",
+      "required": ["id", "type", "moment", "kept"],
+      "properties": { "id": { "type": "integer" }, "type": { "const": "forward/moment/back" }, "moment": { "type": "string" }, "kept": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/kept" } } },
+      "additionalProperties": false
+    },
+    "forward/moment/back answer": {
+      "description": "What was put back, and what is not answering now and is to be asked for again.",
+      "type": "object",
+      "required": ["back", "waiting"],
+      "properties": { "back": { "type": "array", "items": { "type": "string" } }, "waiting": { "type": "array", "items": { "$ref": "#/$defs/kept" } } },
       "additionalProperties": false
     },
     "forward/leave request": {

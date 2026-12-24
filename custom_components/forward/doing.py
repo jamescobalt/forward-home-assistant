@@ -64,6 +64,9 @@ ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {
 # How long a thing has to do what it was asked.
 WITHIN_SECONDS = 10
 
+# What Home Assistant raises when it could not do what it was asked.
+FAILURES = (HomeAssistantError, ServiceValidationError, vol.Invalid, ValueError)
+
 
 class Refused(Exception):
     """Why something was not done, as the code Forward reads and Home Assistant's own words where it gave any."""
@@ -110,10 +113,5 @@ async def do(
             )
     except TimeoutError as error:
         raise Refused("no_answer") from error
-    except (
-        HomeAssistantError,
-        ServiceValidationError,
-        vol.Invalid,
-        ValueError,
-    ) as error:
+    except FAILURES as error:
         raise Refused("failed", str(error)[:300]) from error

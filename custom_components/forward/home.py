@@ -46,14 +46,25 @@ def told(hass: HomeAssistant, state: State) -> dict[str, str] | None:
         device = dr.async_get(hass).async_get(entry.device_id)
         area = device.area_id if device else None
     kind = state.attributes.get(ATTR_DEVICE_CLASS)
+    press = pressed(state)
     return {
         "id": state.entity_id,
         "name": state.name,
         "domain": state.domain,
         "state": state.state,
+        "at": state.last_changed.isoformat(),
         **({"kind": str(kind)} if kind else {}),
         **({"area": area} if area else {}),
+        **({"press": press} if press else {}),
     }
+
+
+def pressed(state: State) -> str | None:
+    """Which press a remote, button or doorbell last had, as "double"."""
+    if not state.entity_id.startswith("event."):
+        return None
+    press = state.attributes.get("event_type")
+    return str(press) if press else None
 
 
 @callback
@@ -82,6 +93,24 @@ def people(hass: HomeAssistant) -> list[dict[str, str]]:
         {"id": state.entity_id, "name": state.name}
         for state in hass.states.async_all("person")
     ]
+
+
+@callback
+def at_home(hass: HomeAssistant, said: str) -> bool | None:
+    """Whether what a person's state says is at home, or nothing where it does not say."""
+    if said in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        return None
+    if said == STATE_HOME:
+        return True
+    # A person's state is also the name of a zone they are in, and a zone may be
+    # called what a room is: that is somewhere else.
+    folded = said.casefold()
+    if folded in {each.name.casefold() for each in hass.states.async_all("zone")}:
+        return False
+    return any(
+        folded in (area.name.casefold(), area.id.casefold())
+        for area in ar.async_get(hass).async_list_areas()
+    )
 
 
 @callback
@@ -116,12 +145,12 @@ def you(hass: HomeAssistant, person: str) -> dict[str, Any]:
         ),
         None,
     )
-    # A person's state is also the name of a zone they are in, and a zone may be
-    # called what a room is: that is somewhere else.
-    zones = {each.name.casefold() for each in hass.states.async_all("zone")}
-    said = state.state.casefold()
-    home = state.state == STATE_HOME or (said in rooms and said not in zones)
-    return {"home": home, **({"area": room} if home and room else {})}
+    home = at_home(hass, state.state)
+    return {
+        "home": home,
+        "at": state.last_changed.isoformat(),
+        **({"area": room} if home and room else {}),
+    }
 
 
 @callback
@@ -174,7 +203,10 @@ def follow(
     def where_you_are() -> None:
         nonlocal known_you
         now = you(hass, person) if person else None
-        if now and now != known_you:
+        # From one place away to another is still away, since they went out.
+        if now and any(
+            now.get(each) != (known_you or {}).get(each) for each in ("home", "area")
+        ):
             known_you = now
             tell({"entities": [], "you": now})
 

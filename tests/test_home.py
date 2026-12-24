@@ -1,5 +1,6 @@
 """What Forward is told of the home, and that it is told nothing else."""
 
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
@@ -7,8 +8,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant_custom_component.components.recorder.common import (
+    async_wait_recording_done,
+)
 
 from custom_components.forward.const import DOMAIN, READS_FROM, VERSION
 
@@ -52,7 +57,13 @@ async def ask(socket: Any, kind: str, **more: Any) -> dict[str, Any]:
 
 
 async def told(socket: Any) -> dict[str, Any]:
-    return fits("forward/home/subscribe event", (await socket.receive_json())["event"])
+    """What was told, less since when each thing is as it is, which is held here."""
+    said = fits("forward/home/subscribe event", (await socket.receive_json())["event"])
+    for each in (*said["entities"], *([said["you"]] if "you" in said else [])):
+        at = each.pop("at", None)
+        assert at is None or dt_util.parse_datetime(at) <= dt_util.utcnow()
+        assert at is not None or each.get("home", False) is None
+    return said
 
 
 async def test_hello_says_which_home_and_refuses_a_version_it_cannot_read(
@@ -226,3 +237,56 @@ async def test_a_thing_is_done_as_forward_and_only_with_what_is_exposed(
     )
     failed = await do(["light.desk"], "turn_on")
     assert failed["error"] == {"code": "failed", "message": "Bulb not found"}
+
+
+async def test_what_happened_while_forward_was_away_is_given_of_what_is_exposed(
+    recorder_mock: Any, furnished: Forward, freezer: Any
+) -> None:
+    hass = furnished.hass
+    a_thing(hass, "event.remote", "Remote", exposed=True)
+    await async_wait_recording_done(hass)
+    begun = dt_util.utcnow()
+
+    def later(minutes: int) -> None:
+        freezer.move_to(begun + timedelta(minutes=minutes))
+
+    later(1)
+    since = dt_util.utcnow().isoformat()
+    later(2)
+    hass.states.async_set("light.desk", "off", {"friendly_name": "Desk lamp"})
+    hass.states.async_set("lock.back", "unlocked", {"friendly_name": "Back door"})
+    hass.states.async_set("person.robin", "not_home", {"friendly_name": "Robin"})
+    later(3)
+    # Another detail of it is no change of what it is.
+    hass.states.async_set("light.desk", "off", {"friendly_name": "Desk", "x": 1})
+    hass.states.async_set("event.remote", "2027-03-01T12:00:00", {"event_type": "two"})
+    hass.states.async_set("person.robin", "Study", {"friendly_name": "Robin"})
+    socket = await furnished.connect()
+
+    async def past(entities: list[str], **more: Any) -> dict[str, Any]:
+        answer = await ask(
+            socket, "forward/home/history", entities=entities, since=since, **more
+        )
+        return fits("forward/home/history answer", answer["result"])
+
+    asked = ["light.desk", "lock.back", "event.remote", "person.robin"]
+    said = await past(asked, person="person.robin")
+    assert set(said["entities"]) == {"light.desk", "event.remote"}
+    lamp = said["entities"]["light.desk"]
+    assert [each["state"] for each in lamp] == ["on", "off"]
+    assert dt_util.parse_datetime(lamp[1]["at"]) == begun + timedelta(minutes=2)
+    assert said["entities"]["event.remote"][-1]["press"] == "two"
+    assert [each["home"] for each in said["you"]] == [True, False, True]
+    # Without a person, nobody's coming and going is given.
+    assert "you" not in await past(asked)
+
+
+async def test_with_no_history_stored_that_is_said(furnished: Forward) -> None:
+    socket = await furnished.connect()
+    answer = await ask(
+        socket,
+        "forward/home/history",
+        entities=["light.desk"],
+        since="2027-03-01T12:00:00+00:00",
+    )
+    assert answer["error"]["code"] == "no_history"

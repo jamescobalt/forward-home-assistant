@@ -10,19 +10,30 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
-from . import doing, home, pairing
+from . import doing, home, moments, pairing, past
 from .const import CONF_USER_ID, DOMAIN, READS_FROM, VERSION, cannot_talk
 
 # The most things one command may name.
 MOST_AT_ONCE = 50
+# The most things whose past may be asked for at once.
+MOST_ASKED = 500
 
 
 @callback
 def register(hass: HomeAssistant) -> None:
     """Answer Forward's commands."""
-    for command in (hello, subscribe, do, leave):
+    for command in (
+        hello,
+        subscribe,
+        history,
+        do,
+        moment_start,
+        moment_back,
+        leave,
+    ):
         websocket_api.async_register_command(hass, command)
 
 
@@ -75,6 +86,7 @@ async def hello(
         {
             "version": VERSION,
             "reads_from": READS_FROM,
+            "now": dt_util.utcnow().isoformat(),
             "home": await pairing.home(hass),
             **pairing.outside(hass),
         },
@@ -105,6 +117,34 @@ def subscribe(
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): "forward/home/history",
+        vol.Required("entities"): vol.All([cv.entity_id], vol.Length(max=MOST_ASKED)),
+        vol.Required("since"): cv.datetime,
+        vol.Optional("person"): cv.entity_domain("person"),
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def history(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Say what a few things did while Forward was not listening."""
+    said = await past.past(
+        hass,
+        msg["entities"],
+        dt_util.as_utc(msg["since"]),
+        msg.get("person"),
+    )
+    if said is None:
+        connection.send_error(msg["id"], "no_history", "")
+        return
+    connection.send_result(msg["id"], said)
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): "forward/do",
         vol.Required("entities"): vol.All(
             [cv.entity_id], vol.Length(min=1, max=MOST_AT_ONCE)
@@ -129,6 +169,77 @@ async def do(
         connection.send_error(msg["id"], refused.code, refused.words)
         return
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/moment/start",
+        vol.Required("moment"): str,
+        vol.Required("entity"): cv.entity_id,
+        vol.Required("action"): str,
+        vol.Optional("how", default=dict): {str: vol.Any(str, int, float)},
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def moment_start(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Do one thing as a moment of Forward's starts, and say what it changed."""
+    try:
+        kept, problem = await moments.start(
+            hass,
+            connection.context(msg),
+            msg["moment"],
+            msg["entity"],
+            msg["action"],
+            msg["how"],
+        )
+    except doing.Refused as refused:
+        connection.send_error(msg["id"], refused.code, refused.words)
+        return
+    connection.send_result(
+        msg["id"], {"kept": kept, **({"problem": problem} if problem else {})}
+    )
+
+
+AS_IT_WAS = {vol.Required("state"): str, vol.Required("how"): dict}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/moment/back",
+        vol.Required("moment"): str,
+        vol.Required("kept"): vol.All(
+            [
+                {
+                    vol.Required("id"): cv.entity_id,
+                    vol.Required("before"): AS_IT_WAS,
+                    vol.Required("left"): AS_IT_WAS,
+                }
+            ],
+            vol.Length(max=MOST_ASKED),
+        ),
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def moment_back(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Put back what a moment changed and nobody has changed since."""
+    try:
+        back, waiting = await moments.back(
+            hass, connection.context(msg), msg["moment"], msg["kept"]
+        )
+    except doing.Refused as refused:
+        connection.send_error(msg["id"], refused.code, refused.words)
+        return
+    connection.send_result(msg["id"], {"back": back, "waiting": waiting})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "forward/leave"})

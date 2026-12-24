@@ -32,8 +32,11 @@ def fits(name: str, message: Any) -> Any:
 
 
 @pytest.fixture(autouse=True)
-def _custom(enable_custom_integrations: None) -> None:
-    """Load the integration from this repository."""
+def _custom(request: pytest.FixtureRequest) -> None:
+    """Load the integration from this repository, once the recorder is there for a test that has one."""
+    if "recorder_mock" in request.fixturenames:
+        request.getfixturevalue("recorder_mock")
+    request.getfixturevalue("enable_custom_integrations")
 
 
 @pytest.fixture
