@@ -6,6 +6,7 @@ import asyncio
 from typing import Any
 
 from homeassistant.components.homeassistant.exposed_entities import async_should_expose
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 import voluptuous as vol
@@ -87,6 +88,9 @@ async def do(
         for each in entities
     ):
         raise Refused("not_there")
+    # Home Assistant would pass over one that is not answering and say all was done.
+    if any(hass.states.get(each).state == STATE_UNAVAILABLE for each in entities):
+        raise Refused("unavailable")
     domains = {each.split(".")[0] for each in entities}
     if len(domains) != 1:
         raise Refused("cannot_do")

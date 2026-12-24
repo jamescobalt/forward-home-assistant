@@ -154,6 +154,17 @@ async def test_only_the_users_own_presence_is_told(furnished: Forward) -> None:
     }
     hass.states.async_set("person.robin", "not_home", {"friendly_name": "Robin"})
     assert await told(socket) == {"entities": [], "you": {"home": False}}
+    # A zone called what a room is, is somewhere else.
+    hass.states.async_set("zone.work", "0", {"friendly_name": "Study"})
+    hass.states.async_set("person.robin", "Study", {"friendly_name": "Robin"})
+    hass.states.async_set("light.desk", "off", {"friendly_name": "Desk lamp"})
+    # Nor is anyone told of by being exposed to Assist.
+    async_expose_entity(hass, "conversation", "person.ash", True)
+    [lamp] = (await told(socket))["entities"]
+    assert lamp["id"] == "light.desk"
+    fresh = await furnished.connect()
+    assert (await ask(fresh, "forward/home/subscribe"))["success"]
+    assert [each["id"] for each in (await told(fresh))["entities"]] == ["light.desk"]
 
 
 async def test_a_thing_is_done_as_forward_and_only_with_what_is_exposed(
@@ -193,6 +204,12 @@ async def test_a_thing_is_done_as_forward_and_only_with_what_is_exposed(
     a_thing(hass, "todo.shopping", "Shopping list", exposed=True)
     assert (await do(["todo.shopping"], "add_item", item="Milk"))["success"]
     assert lists[0].data == {"entity_id": ["todo.shopping"], "item": "Milk"}
+
+    # One that is not answering is refused, where Home Assistant would pass over it and say all was done.
+    hass.states.async_set("lock.back", "unavailable", {"friendly_name": "Back door"})
+    assert (await do(["lock.back"], "unlock"))["error"]["code"] == "unavailable"
+    assert len(locks) == 1
+    hass.states.async_set("lock.back", "locked", {"friendly_name": "Back door"})
 
     # Nothing that is not on the list, and nothing said about how that is not either.
     for entities, action, how in (

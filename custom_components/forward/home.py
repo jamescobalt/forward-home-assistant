@@ -29,10 +29,15 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import ASSISTANT
 
+WHERE_PEOPLE_ARE = {"device_tracker", "person", "zone"}
+
 
 @callback
 def told(hass: HomeAssistant, state: State) -> dict[str, str] | None:
     """One entity as Forward is told it, or nothing when it is not exposed."""
+    # Where people are is never told of anyone but the User, and theirs only as `you`.
+    if state.domain in WHERE_PEOPLE_ARE:
+        return None
     if not async_should_expose(hass, ASSISTANT, state.entity_id):
         return None
     entry = er.async_get(hass).async_get(state.entity_id)
@@ -111,7 +116,11 @@ def you(hass: HomeAssistant, person: str) -> dict[str, Any]:
         ),
         None,
     )
-    home = state.state == STATE_HOME or state.state.casefold() in rooms
+    # A person's state is also the name of a zone they are in, and a zone may be
+    # called what a room is: that is somewhere else.
+    zones = {each.name.casefold() for each in hass.states.async_all("zone")}
+    said = state.state.casefold()
+    home = state.state == STATE_HOME or (said in rooms and said not in zones)
     return {"home": home, **({"area": room} if home and room else {})}
 
 

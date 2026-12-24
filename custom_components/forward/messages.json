@@ -62,7 +62,7 @@
       "description": "Why something was not done, over HTTP as the body and over the WebSocket as the error's code.",
       "type": "object",
       "required": ["error"],
-      "properties": { "error": { "enum": ["no_code", "wrong_code", "too_many_tries", "too_old", "too_new", "bad_request", "not_there", "cannot_do", "no_answer", "failed"] } },
+      "properties": { "error": { "enum": ["no_code", "wrong_code", "too_many_tries", "too_old", "too_new", "bad_request", "not_there", "cannot_do", "unavailable", "no_answer", "failed"] } },
       "additionalProperties": false
     },
     "forward/hello request": {
