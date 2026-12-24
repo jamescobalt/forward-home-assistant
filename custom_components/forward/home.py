@@ -9,7 +9,13 @@ from homeassistant.components.homeassistant.exposed_entities import (
     async_listen_entity_updates,
     async_should_expose,
 )
-from homeassistant.const import ATTR_DEVICE_CLASS, EVENT_STATE_CHANGED
+from homeassistant.const import (
+    ATTR_DEVICE_CLASS,
+    EVENT_STATE_CHANGED,
+    STATE_HOME,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import (
     Event,
     EventStateChangedData,
@@ -74,19 +80,59 @@ def people(hass: HomeAssistant) -> list[dict[str, str]]:
 
 
 @callback
+def you(hass: HomeAssistant, person: str) -> dict[str, Any]:
+    """The User's own presence: home or not, and the room where a tracker of theirs gives one.
+
+    Home Assistant has no one way to say a room. Trackers that know it say it as
+    their state or as an attribute, by an area's name or id, so each is looked at.
+    """
+    state = hass.states.get(person)
+    if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        return {"home": None}
+    rooms = {
+        words.casefold(): area.id
+        for area in ar.async_get(hass).async_list_areas()
+        for words in (area.name, area.id)
+    }
+    trackers = [
+        each
+        for entity_id in state.attributes.get("device_trackers") or ()
+        if (each := hass.states.get(entity_id)) is not None
+    ]
+    room = next(
+        (
+            rooms[said.casefold()]
+            for each in (state, *trackers)
+            for said in (
+                each.state,
+                *(each.attributes.get(name) for name in ("area_id", "area", "room")),
+            )
+            if isinstance(said, str) and said.casefold() in rooms
+        ),
+        None,
+    )
+    home = state.state == STATE_HOME or state.state.casefold() in rooms
+    return {"home": home, **({"area": room} if home and room else {})}
+
+
+@callback
 def follow(
-    hass: HomeAssistant, tell: Callable[[dict[str, Any]], None]
+    hass: HomeAssistant,
+    tell: Callable[[dict[str, Any]], None],
+    person: str | None = None,
 ) -> Callable[[], None]:
     """Tell the whole home, then each change to it. Gives what stops it."""
     known = entities(hass)
     known_areas = areas(hass)
     known_people = people(hass)
+    known_you = you(hass, person) if person else None
     tell(
         {
             "whole": True,
             "entities": list(known.values()),
             "areas": known_areas,
             "people": known_people,
+            **({"you": known_you} if known_you else {}),
         }
     )
 
@@ -94,6 +140,14 @@ def follow(
     def state_changed(event: Event[EventStateChangedData]) -> None:
         entity_id = event.data["entity_id"]
         new = event.data["new_state"]
+        if person and (
+            entity_id == person
+            or (
+                (theirs := hass.states.get(person))
+                and entity_id in (theirs.attributes.get("device_trackers") or ())
+            )
+        ):
+            where_you_are()
         if entity_id.startswith("person."):
             look_again()
             return
@@ -106,6 +160,14 @@ def follow(
             return
         known[entity_id] = now
         tell({"entities": [now]})
+
+    @callback
+    def where_you_are() -> None:
+        nonlocal known_you
+        now = you(hass, person) if person else None
+        if now and now != known_you:
+            known_you = now
+            tell({"entities": [], "you": now})
 
     @callback
     def look_again(_event: Event[Any] | None = None) -> None:

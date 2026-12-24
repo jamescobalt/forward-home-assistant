@@ -101,7 +101,12 @@ async def test_versions_that_cannot_read_each_other_are_said_and_the_code_stays_
 async def test_what_is_no_request_is_refused(forward: Forward) -> None:
     await forward.show_code()
     client = await forward.web()
-    for body in ("[]", "{", '{"code": 4, "version": 1, "reads_from": 1}', "x" * 5000):
+    for body in (
+        "[]",
+        "{",
+        '{"code": 4, "version": VERSION, "reads_from": READS_FROM}',
+        "x" * 5000,
+    ):
         answered = await client.post("/api/forward/pair", data=body)
         assert answered.status == 400
         assert await answered.json() == {"error": "bad_request"}

@@ -4,11 +4,13 @@ from typing import Any
 
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 import pytest
+from pytest_homeassistant_custom_component.common import async_mock_service
 
-from custom_components.forward.const import DOMAIN
+from custom_components.forward.const import DOMAIN, READS_FROM, VERSION
 
 from .conftest import Forward, fits
 
@@ -57,7 +59,7 @@ async def test_hello_says_which_home_and_refuses_a_version_it_cannot_read(
     furnished: Forward,
 ) -> None:
     socket = await furnished.connect()
-    answer = await ask(socket, "forward/hello", version=1, reads_from=1)
+    answer = await ask(socket, "forward/hello", version=VERSION, reads_from=READS_FROM)
     assert (
         fits("forward/hello answer", answer["result"])["home"]["name"] == "The Rowans"
     )
@@ -103,8 +105,9 @@ async def test_another_administrator_is_not_answered(
 ) -> None:
     socket = await hass_ws_client(furnished.hass)
     for kind, more in (
-        ("forward/hello", {"version": 1, "reads_from": 1}),
+        ("forward/hello", {"version": VERSION, "reads_from": READS_FROM}),
         ("forward/home/subscribe", {}),
+        ("forward/do", {"entities": ["light.desk"], "action": "turn_on"}),
         ("forward/leave", {}),
     ):
         assert (await ask(socket, kind, **more))["error"]["code"] == "unauthorized"
@@ -125,3 +128,78 @@ async def test_disconnecting_takes_the_integration_and_its_account_out(
         user.name for user in await furnished.hass.auth.async_get_users()
     ]
     assert await furnished.access() is None
+
+
+async def test_only_the_users_own_presence_is_told(furnished: Forward) -> None:
+    hass = furnished.hass
+    study = ar.async_get(hass).async_get_area_by_name("Study")
+    assert study
+    hass.states.async_set("person.ash", "home", {"friendly_name": "Ash"})
+    hass.states.async_set(
+        "person.robin",
+        "home",
+        {"friendly_name": "Robin", "device_trackers": ["device_tracker.watch"]},
+    )
+    socket = await furnished.connect()
+    assert (await ask(socket, "forward/home/subscribe", person="person.robin"))[
+        "success"
+    ]
+    assert (await told(socket))["you"] == {"home": True}
+    # Someone else leaving says nothing: the next thing told is the User's own.
+    hass.states.async_set("person.ash", "not_home", {"friendly_name": "Ash"})
+    hass.states.async_set("device_tracker.watch", "home", {"area": "study"})
+    assert await told(socket) == {
+        "entities": [],
+        "you": {"home": True, "area": study.id},
+    }
+    hass.states.async_set("person.robin", "not_home", {"friendly_name": "Robin"})
+    assert await told(socket) == {"entities": [], "you": {"home": False}}
+
+
+async def test_a_thing_is_done_as_forward_and_only_with_what_is_exposed(
+    furnished: Forward,
+) -> None:
+    hass = furnished.hass
+    lights = async_mock_service(hass, "light", "turn_on")
+    locks = async_mock_service(hass, "lock", "unlock")
+    socket = await furnished.connect()
+
+    async def do(entities: list[str], action: str, **how: Any) -> dict[str, Any]:
+        await socket.send_json_auto_id(
+            {"type": "forward/do", "entities": entities, "action": action, "how": how}
+        )
+        return await socket.receive_json()
+
+    assert (await do(["light.desk"], "turn_on", brightness_pct=40))["success"]
+    [call] = lights
+    assert call.data == {"entity_id": ["light.desk"], "brightness_pct": 40}
+    user = await hass.auth.async_get_user(call.context.user_id)
+    assert user and user.name == "Forward"
+
+    # Not exposed, and not there at all, are answered alike, and one among several stops them all.
+    for entities, action in (
+        (["lock.back"], "unlock"),
+        (["lock.none"], "unlock"),
+        (["light.desk", "light.none"], "turn_on"),
+    ):
+        assert (await do(entities, action))["error"]["code"] == "not_there"
+    assert locks == []
+    async_expose_entity(hass, "conversation", "lock.back", True)
+    assert (await do(["lock.back"], "unlock"))["success"]
+    assert len(locks) == 1
+
+    # Nothing that is not on the list, and nothing said about how that is not either.
+    for entities, action, how in (
+        (["light.desk"], "reload", {}),
+        (["light.desk"], "turn_on", {"flash": "long"}),
+        (["light.desk", "lock.back"], "turn_on", {}),
+    ):
+        refused = await do(entities, action, **how)
+        assert refused["error"]["code"] == "cannot_do"
+    assert len(lights) == 1
+
+    async_mock_service(
+        hass, "light", "turn_on", raise_exception=HomeAssistantError("Bulb not found")
+    )
+    failed = await do(["light.desk"], "turn_on")
+    assert failed["error"] == {"code": "failed", "message": "Bulb not found"}

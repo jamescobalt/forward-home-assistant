@@ -14,7 +14,7 @@ from homeassistant.setup import async_setup_component
 from jsonschema import Draft202012Validator
 import pytest
 
-from custom_components.forward.const import DOMAIN
+from custom_components.forward.const import DOMAIN, READS_FROM, VERSION
 
 DESCRIPTION = json.loads(
     (
@@ -74,7 +74,7 @@ class Forward:
     async def pair(self, code: str, **changed: Any) -> tuple[int, dict[str, Any]]:
         asked = fits(
             "POST /api/forward/pair request",
-            {"code": code, "version": 1, "reads_from": 1, **changed},
+            {"code": code, "version": VERSION, "reads_from": READS_FROM, **changed},
         )
         client = await self.web()
         answered = await client.post("/api/forward/pair", json=asked)

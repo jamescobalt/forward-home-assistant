@@ -9,16 +9,20 @@ from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
 import voluptuous as vol
 
-from . import home, pairing
+from . import doing, home, pairing
 from .const import CONF_USER_ID, DOMAIN, READS_FROM, VERSION, cannot_talk
+
+# The most things one command may name.
+MOST_AT_ONCE = 50
 
 
 @callback
 def register(hass: HomeAssistant) -> None:
     """Answer Forward's commands."""
-    for command in (hello, subscribe, leave):
+    for command in (hello, subscribe, do, leave):
         websocket_api.async_register_command(hass, command)
 
 
@@ -77,7 +81,12 @@ async def hello(
     )
 
 
-@websocket_api.websocket_command({vol.Required("type"): "forward/home/subscribe"})
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/home/subscribe",
+        vol.Optional("person"): cv.entity_domain("person"),
+    }
+)
 @forward_only
 @callback
 def subscribe(
@@ -88,8 +97,38 @@ def subscribe(
     """Tell the home as it is, then as it changes."""
     connection.send_result(msg["id"])
     connection.subscriptions[msg["id"]] = home.follow(
-        hass, lambda said: connection.send_event(msg["id"], said)
+        hass,
+        lambda said: connection.send_event(msg["id"], said),
+        msg.get("person"),
     )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/do",
+        vol.Required("entities"): vol.All(
+            [cv.entity_id], vol.Length(min=1, max=MOST_AT_ONCE)
+        ),
+        vol.Required("action"): str,
+        vol.Optional("how", default=dict): {str: vol.Any(str, int, float)},
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def do(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Have the home do one thing, as the account named Forward."""
+    try:
+        await doing.do(
+            hass, connection.context(msg), msg["entities"], msg["action"], msg["how"]
+        )
+    except doing.Refused as refused:
+        connection.send_error(msg["id"], refused.code, refused.words)
+        return
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command({vol.Required("type"): "forward/leave"})
