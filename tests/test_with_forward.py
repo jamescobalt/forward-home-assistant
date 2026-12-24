@@ -1,0 +1,125 @@
+"""The integration and Forward's own Hub together, each the real one. Run with FORWARD_REPO naming Forward's repository."""
+
+import asyncio
+from collections.abc import Callable
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import entity_registry as er
+import pytest
+
+from custom_components.forward.const import DOMAIN
+
+from .conftest import Forward
+
+REPO = os.environ.get("FORWARD_REPO")
+pytestmark = pytest.mark.skipif(not REPO, reason="FORWARD_REPO is not set")
+
+
+class Hub:
+    def __init__(self, process: asyncio.subprocess.Process) -> None:
+        self.process = process
+
+    async def told(self) -> Any:
+        async with asyncio.timeout(20):
+            return json.loads(await self.process.stdout.readline())
+
+    async def ask(self, name: str, given: Any = None) -> Any:
+        self.process.stdin.write(json.dumps([name, given or {}]).encode() + b"\n")
+        return await self.told()
+
+    async def until(self, holds: Callable[[dict], bool]) -> dict:
+        async with asyncio.timeout(15):
+            while not holds(now := (await self.ask("snapshot"))["gave"]):  # noqa: ASYNC110
+                await asyncio.sleep(0.1)
+        return now
+
+
+async def test_forward_connects_follows_and_leaves(forward: Forward) -> None:
+    hass: HomeAssistant = forward.hass
+    study = ar.async_get(hass).async_create("Study")
+    for name in ("desk", "back"):
+        entry = er.async_get(hass).async_get_or_create(
+            "light", "test", name, suggested_object_id=name
+        )
+        er.async_get(hass).async_update_entity(entry.entity_id, area_id=study.id)
+        hass.states.async_set(entry.entity_id, "on", {"friendly_name": name})
+        async_expose_entity(hass, "conversation", entry.entity_id, name == "desk")
+    flows = hass.config_entries.flow
+    # Begun first: the harness's own server takes no address added once it has started, as Home Assistant itself does.
+    flow = await flows.async_init(DOMAIN, context={"source": SOURCE_USER})
+    server = (await forward.web()).server
+    address = f"http://127.0.0.1:{server.port}"
+
+    process = await asyncio.create_subprocess_exec(
+        "node",
+        "--import",
+        "tsx",
+        "packages/hub/home-assistant/with-the-integration.ts",
+        cwd=Path(REPO),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+    )
+    hub = Hub(process)
+    try:
+        assert await hub.told() == "ready"
+        looked = await hub.ask("lookAtHome", {"address": address})
+        assert looked["gave"]["state"] == "ready"
+        shown = await flows.async_configure(flow["flow_id"], {})
+        code = shown["description_placeholders"]["code"]
+        wrong = await hub.ask("connectHome", {"address": address, "code": "2222-2222"})
+        assert "not the code" in wrong["refused"]
+
+        # Home Assistant's window takes its last step by itself, as its frontend does, a moment after the code is taken.
+        async def window() -> None:
+            while hass.config_entries.flow.async_progress():
+                await asyncio.sleep(0.5)
+                try:
+                    now = await flows.async_configure(flow["flow_id"])
+                except Exception:  # noqa: BLE001 - it is gone once it is done
+                    return
+                if now["type"] == "create_entry":
+                    return
+
+        taking = asyncio.create_task(window())
+        assert "gave" in await hub.ask(
+            "connectHome", {"address": address, "code": code}
+        )
+        now = await hub.until(lambda now: now["state"] == "connected")
+        await taking
+        assert now["home"]["name"] == "The Rowans"
+        assert now["exposed"] == 1
+        assert [each["name"] for each in now["rooms"]] == ["Study"]
+
+        async_expose_entity(hass, "conversation", "light.back", True)
+        await hub.until(lambda now: now["exposed"] == 2)
+
+        assert "gave" in await hub.ask("disconnectHome")
+        await hass.async_block_till_done()
+        assert hass.config_entries.async_entries(DOMAIN) == []
+        users = await hass.auth.async_get_users()
+        assert not [user for user in users if user.name == "Forward"]
+        assert (await hub.ask("snapshot"))["gave"]["state"] == "not-connected"
+
+        # Added again, and then removed there: Forward says so.
+        flow = await flows.async_init(DOMAIN, context={"source": SOURCE_USER})
+        shown = await flows.async_configure(flow["flow_id"], {})
+        code = shown["description_placeholders"]["code"]
+        taking = asyncio.create_task(window())
+        await hub.ask("connectHome", {"address": address, "code": code})
+        await hub.until(lambda now: now["state"] == "connected")
+        await taking
+        [entry] = hass.config_entries.async_entries(DOMAIN)
+        await hass.config_entries.async_remove(entry.entry_id)
+        ended = await hub.until(lambda now: now["state"] == "needs-attention")
+        assert "removed from Home Assistant" in ended["detail"]
+    finally:
+        process.stdin.close()
+        async with asyncio.timeout(20):
+            await process.wait()

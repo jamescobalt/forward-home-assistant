@@ -15,7 +15,7 @@ You need to be an administrator of your Home Assistant, on version 2026.10 or la
 
 - It makes an account in Home Assistant named **Forward**, so what Forward does is told apart from what you do. It is an administrator's account.
 - It tells Forward the names, rooms and states of what is exposed to Assist (**Settings → Voice assistants → Expose**), and changes as they happen. Anything you do not expose, Forward is not told of.
-- It tells Forward the names of the people in your home, so you can say which is you. It does not say where anyone is.
+- It tells Forward the names of the people in your home, so you can say which is you. It does not say where anyone is. It also tells the names of your rooms.
 - Forward connects to Home Assistant. Home Assistant never calls Forward, and nothing passes through a server of Forward's.
 
 Removing the integration removes its account, and so does **Disconnect** in Forward.
