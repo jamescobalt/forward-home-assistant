@@ -24,6 +24,172 @@
     }
   },
   "exceptions": {
-    "no_account": { "message": "The account named Forward is gone. Remove Forward here, then connect it again." }
+    "no_account": {
+      "message": "The account named Forward is gone. Remove Forward here, then connect it again."
+    },
+    "not_connected": {
+      "message": "Forward is not connected just now. Your home computer may be off or asleep."
+    },
+    "no_answer": {
+      "message": "Forward did not answer, so it may not have been done."
+    },
+    "not_on_the_list": {
+      "message": "That is no longer on the list."
+    },
+    "only_ticked": {
+      "message": "It is ticked here and changed in Forward."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "now": {
+        "name": "Under way",
+        "state": {
+          "nothing": "Nothing",
+          "focus": "Focus Session",
+          "break": "On a break",
+          "meditation": "Guided meditation",
+          "kickoff": "Kickoff",
+          "wind_down": "Wind-down",
+          "meeting": "Meeting",
+          "resting": "Resting"
+        }
+      },
+      "since": {
+        "name": "Under way since"
+      },
+      "context": {
+        "name": "Context"
+      },
+      "doing": {
+        "name": "In Doing"
+      },
+      "left": {
+        "name": "Tasks left"
+      },
+      "event": {
+        "name": "Next event"
+      },
+      "event_starts": {
+        "name": "Next event begins"
+      },
+      "firm": {
+        "name": "Firm date near"
+      },
+      "wake": {
+        "name": "Wake time"
+      },
+      "wind_down": {
+        "name": "Wind-down"
+      },
+      "bedtime": {
+        "name": "Bedtime"
+      }
+    },
+    "binary_sensor": {
+      "focus": {
+        "name": "Focus Session"
+      },
+      "break": {
+        "name": "On a break"
+      },
+      "meditation": {
+        "name": "Guided meditation"
+      },
+      "kickoff": {
+        "name": "Kickoff"
+      },
+      "wind_down": {
+        "name": "Wind-down"
+      },
+      "meeting": {
+        "name": "Meeting"
+      },
+      "resting": {
+        "name": "Resting"
+      }
+    },
+    "todo": {
+      "today": {
+        "name": "Today"
+      },
+      "habits": {
+        "name": "Daily Habits"
+      }
+    }
+  },
+  "services": {
+    "start_focus_session": {
+      "name": "Start a Focus Session",
+      "description": "Starts a Focus Session in Forward."
+    },
+    "end_focus_session": {
+      "name": "End the Focus Session",
+      "description": "Ends the Focus Session under way."
+    },
+    "take_break": {
+      "name": "Take a break",
+      "description": "Takes the break earned in the Focus Session under way."
+    },
+    "start_meditation": {
+      "name": "Start a guided meditation",
+      "description": "Starts a guided meditation in Forward.",
+      "fields": {
+        "minutes": {
+          "name": "Minutes",
+          "description": "How long it is. Left out, as long as the last one."
+        }
+      }
+    },
+    "start_routine": {
+      "name": "Start a Routine",
+      "description": "Starts one of your Routines.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The Routine's name in Forward."
+        }
+      }
+    },
+    "finish_task": {
+      "name": "Finish a Task",
+      "description": "Finishes a Task on Today.",
+      "fields": {
+        "title": {
+          "name": "Title",
+          "description": "The Task's title in Forward."
+        }
+      }
+    },
+    "check_off_habit": {
+      "name": "Check off a Daily Habit",
+      "description": "Checks off a Daily Habit for today.",
+      "fields": {
+        "title": {
+          "name": "Title",
+          "description": "The Daily Habit's title in Forward."
+        }
+      }
+    },
+    "add_task": {
+      "name": "Add a Task",
+      "description": "Makes a Task in Later.",
+      "fields": {
+        "title": {
+          "name": "Title",
+          "description": "What there is to do."
+        }
+      }
+    },
+    "tell_me": {
+      "name": "Tell me",
+      "description": "Has Forward tell you something where you are. It waits through a Focus Session and while you rest.",
+      "fields": {
+        "words": {
+          "name": "Words",
+          "description": "What to say."
+        }
+      }
+    }
   }
 }

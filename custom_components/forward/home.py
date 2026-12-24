@@ -7,7 +7,6 @@ from typing import Any
 
 from homeassistant.components.homeassistant.exposed_entities import (
     async_listen_entity_updates,
-    async_should_expose,
 )
 from homeassistant.const import (
     ATTR_DEVICE_CLASS,
@@ -28,23 +27,28 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import ASSISTANT
+from .exposure import exposed
 
 WHERE_PEOPLE_ARE = {"device_tracker", "person", "zone"}
 
 
 @callback
-def told(hass: HomeAssistant, state: State) -> dict[str, str] | None:
+def told(hass: HomeAssistant, state: State) -> dict[str, Any] | None:
     """One entity as Forward is told it, or nothing when it is not exposed."""
     # Where people are is never told of anyone but the User, and theirs only as `you`.
     if state.domain in WHERE_PEOPLE_ARE:
         return None
-    if not async_should_expose(hass, ASSISTANT, state.entity_id):
+    if not exposed(hass, state.entity_id):
         return None
     entry = er.async_get(hass).async_get(state.entity_id)
     area = entry.area_id if entry else None
-    if area is None and entry and entry.device_id:
-        device = dr.async_get(hass).async_get(entry.device_id)
-        area = device.area_id if device else None
+    device = (
+        dr.async_get(hass).async_get(entry.device_id)
+        if entry and entry.device_id
+        else None
+    )
+    if area is None and device:
+        area = device.area_id
     kind = state.attributes.get(ATTR_DEVICE_CLASS)
     press = pressed(state)
     return {
@@ -55,7 +59,37 @@ def told(hass: HomeAssistant, state: State) -> dict[str, str] | None:
         "at": state.last_changed.isoformat(),
         **({"kind": str(kind)} if kind else {}),
         **({"area": area} if area else {}),
+        **(
+            {
+                "device": {
+                    "id": device.id,
+                    "name": device.name_by_user or device.name or state.name,
+                }
+            }
+            if device
+            else {}
+        ),
         **({"press": press} if press else {}),
+        **({"climate": thermostat(state)} if state.domain == "climate" else {}),
+    }
+
+
+def thermostat(state: State) -> dict[str, Any]:
+    """What a thermostat reads and is set to, and what it can be set to."""
+    said = state.attributes
+    return {
+        name: said[attribute]
+        for name, attribute in (
+            ("now", "current_temperature"),
+            ("target", "temperature"),
+            ("low", "target_temp_low"),
+            ("high", "target_temp_high"),
+            ("least", "min_temp"),
+            ("most", "max_temp"),
+            ("step", "target_temp_step"),
+            ("modes", "hvac_modes"),
+        )
+        if said.get(attribute) is not None
     }
 
 
@@ -68,7 +102,7 @@ def pressed(state: State) -> str | None:
 
 
 @callback
-def entities(hass: HomeAssistant) -> dict[str, dict[str, str]]:
+def entities(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
     """Every exposed entity, by its id."""
     return {
         each["id"]: each

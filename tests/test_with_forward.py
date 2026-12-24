@@ -10,6 +10,7 @@ from typing import Any
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 import pytest
@@ -39,6 +40,14 @@ class Hub:
             while not holds(now := (await self.ask("snapshot"))["gave"]):  # noqa: ASYNC110
                 await asyncio.sleep(0.1)
         return now
+
+
+async def becomes(hass: HomeAssistant, entity_id: str, state: str) -> None:
+    async with asyncio.timeout(10):
+        while (  # noqa: ASYNC110
+            at := hass.states.get(entity_id)
+        ) is None or at.state != state:
+            await asyncio.sleep(0.1)
 
 
 async def test_forward_connects_follows_and_leaves(forward: Forward) -> None:
@@ -99,6 +108,31 @@ async def test_forward_connects_follows_and_leaves(forward: Forward) -> None:
 
         async_expose_entity(hass, "conversation", "light.back", True)
         await hub.until(lambda now: now["exposed"] == 2)
+
+        # Today's Tasks are a list there, ticked in the one and finished in the other.
+        area = await hub.ask("createArea", {"name": "Garden"})
+        await hub.ask(
+            "captureTask",
+            {
+                "title": "Water the plants",
+                "belongsTo": {"kind": "area", "id": area["gave"]["id"]},
+                "status": "today",
+            },
+        )
+        await hub.ask("setHomeShown", {"what": "today", "on": True})
+        await becomes(hass, "todo.forward_today", "1")
+        tick = {
+            "entity_id": "todo.forward_today",
+            "item": "Water the plants",
+            "status": "completed",
+        }
+        await hass.services.async_call("todo", "update_item", tick, blocking=True)
+        await becomes(hass, "todo.forward_today", "0")
+        assert hass.states.get("sensor.forward_tasks_left").state == "0"
+        with pytest.raises(ServiceValidationError, match="no Routine called Party"):
+            await hass.services.async_call(
+                "forward", "start_routine", {"name": "Party"}, blocking=True
+            )
 
         assert "gave" in await hub.ask("disconnectHome")
         await hass.async_block_till_done()

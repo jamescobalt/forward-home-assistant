@@ -6,7 +6,6 @@ import asyncio
 import json
 from typing import Any
 
-from homeassistant.components.homeassistant.exposed_entities import async_should_expose
 from homeassistant.const import (
     EVENT_STATE_CHANGED,
     STATE_ON,
@@ -26,7 +25,7 @@ from homeassistant.helpers.state import async_reproduce_state
 from homeassistant.util.hass_dict import HassKey
 
 from . import doing
-from .const import ASSISTANT
+from .exposure import exposed
 
 # What can be put back, and what about each says how it was. Never a lock, a door
 # or an alarm: putting one of those back could open the home.
@@ -103,7 +102,7 @@ def _how(hass: HomeAssistant, entity_id: str) -> dict[str, Any] | None:
             state.domain == "cover"
             and state.attributes.get("device_class", "door") in DOORS
         )
-        or not async_should_expose(hass, ASSISTANT, entity_id)
+        or not exposed(hass, entity_id)
     ):
         return None
     how = {

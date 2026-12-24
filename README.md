@@ -16,6 +16,8 @@ You need to be an administrator of your Home Assistant, on version 2026.10 or la
 - It makes an account in Home Assistant named **Forward**, so what Forward does is told apart from what you do. It is an administrator's account.
 - It tells Forward the names, rooms and states of what is exposed to Assist (**Settings → Voice assistants → Expose**), and changes as they happen. Anything you do not expose, Forward is not told of.
 - It tells Forward the names of the people in your home, so you can say which is you. It does not say where anyone is. It also tells the names of your rooms.
+- It shows the parts of your day you choose in Forward, under **Settings → Automations → Shown in Home Assistant**: what is under way, Today's Tasks and your Daily Habits as to-do lists you can tick, and what is coming. Nothing is shown until you choose it. These are not exposed to Assist unless you expose them.
+- It adds actions that have Forward start or end a Focus Session, take a break, start a guided meditation, start a Routine, finish or add a Task, check off a Daily Habit, or tell you something.
 - Forward connects to Home Assistant. Home Assistant never calls Forward, and nothing passes through a server of Forward's.
 
 Removing the integration removes its account, and so does **Disconnect** in Forward.

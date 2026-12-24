@@ -5,13 +5,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from homeassistant.components.homeassistant.exposed_entities import async_should_expose
 from homeassistant.components.recorder import DOMAIN as RECORDER
 from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers.recorder import get_instance
 
-from .const import ASSISTANT
+from .exposure import exposed
 from .home import WHERE_PEOPLE_ARE, at_home, pressed
 
 # The most changes given of one thing, the latest: a sensor may change every second.
@@ -40,8 +39,7 @@ async def past(
     things = [
         each
         for each in asked
-        if each.split(".")[0] not in WHERE_PEOPLE_ARE
-        and async_should_expose(hass, ASSISTANT, each)
+        if each.split(".")[0] not in WHERE_PEOPLE_ARE and exposed(hass, each)
     ]
     wanted = [*things, *([person] if person else [])]
     recorder = get_instance(hass)

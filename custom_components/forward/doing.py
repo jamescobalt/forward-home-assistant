@@ -5,13 +5,12 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from homeassistant.components.homeassistant.exposed_entities import async_should_expose
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 import voluptuous as vol
 
-from .const import ASSISTANT
+from .exposure import exposed
 
 ON_AND_OFF = {"turn_on": (), "turn_off": ()}
 
@@ -87,8 +86,7 @@ async def do(
     """Do one thing with one or more things of a kind."""
     # Not exposed and not there are answered alike, before anything is done with any of them.
     if any(
-        hass.states.get(each) is None or not async_should_expose(hass, ASSISTANT, each)
-        for each in entities
+        hass.states.get(each) is None or not exposed(hass, each) for each in entities
     ):
         raise Refused("not_there")
     # Home Assistant would pass over one that is not answering and say all was done.

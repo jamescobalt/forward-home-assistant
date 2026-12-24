@@ -7,14 +7,19 @@ from homeassistant.components.homeassistant.exposed_entities import async_expose
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_mock_service,
+)
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
+from custom_components.forward import home
 from custom_components.forward.const import DOMAIN, READS_FROM, VERSION
 
 from .conftest import Forward, fits
@@ -290,3 +295,20 @@ async def test_with_no_history_stored_that_is_said(furnished: Forward) -> None:
         since="2027-03-01T12:00:00+00:00",
     )
     assert answer["error"]["code"] == "no_history"
+
+
+async def test_a_thing_says_which_device_it_is_part_of(
+    furnished: Forward, hass: HomeAssistant
+) -> None:
+    entry = MockConfigEntry(domain="test")
+    entry.add_to_hass(hass)
+    lock = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("test", "lock")}, name="Yale 1"
+    )
+    dr.async_get(hass).async_update_device(lock.id, name_by_user="Back door lock")
+    a_thing(hass, "sensor.lock_battery", "Battery", exposed=True)
+    er.async_get(hass).async_update_entity("sensor.lock_battery", device_id=lock.id)
+    of = home.entities(hass)
+    said = {"id": lock.id, "name": "Back door lock"}
+    assert of["sensor.lock_battery"]["device"] == said
+    assert "device" not in of["light.desk"]

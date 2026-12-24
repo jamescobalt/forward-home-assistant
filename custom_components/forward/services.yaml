@@ -1,0 +1,23 @@
+start_focus_session:
+end_focus_session:
+take_break:
+start_meditation:
+  fields:
+    minutes:
+      example: 10
+      selector: { number: { min: 2, max: 30, unit_of_measurement: min } }
+start_routine:
+  fields:
+    name: { required: true, example: Closing up, selector: { text: } }
+finish_task:
+  fields:
+    title: { required: true, example: Water the plants, selector: { text: } }
+check_off_habit:
+  fields:
+    title: { required: true, example: Stretch, selector: { text: } }
+add_task:
+  fields:
+    title: { required: true, example: Buy a new filter, selector: { text: } }
+tell_me:
+  fields:
+    words: { required: true, example: The dryer has finished., selector: { text: } }

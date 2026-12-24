@@ -13,8 +13,9 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
-from . import doing, home, moments, pairing, past
+from . import doing, home, moments, pairing, past, used
 from .const import CONF_USER_ID, DOMAIN, READS_FROM, VERSION, cannot_talk
+from .sensor import UNDER_WAY
 
 # The most things one command may name.
 MOST_AT_ONCE = 50
@@ -29,9 +30,13 @@ def register(hass: HomeAssistant) -> None:
         hello,
         subscribe,
         history,
+        home_used,
         do,
         moment_start,
         moment_back,
+        shown,
+        asks,
+        answer,
         leave,
     ):
         websocket_api.async_register_command(hass, command)
@@ -145,6 +150,27 @@ async def history(
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): "forward/home/used",
+        vol.Required("since"): cv.datetime,
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def home_used(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Say what people at home changed themselves."""
+    uses = await used.used(hass, dt_util.as_utc(msg["since"]), connection.user.id)
+    if uses is None:
+        connection.send_error(msg["id"], "no_history", "")
+        return
+    connection.send_result(msg["id"], {"uses": uses})
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): "forward/do",
         vol.Required("entities"): vol.All(
             [cv.entity_id], vol.Length(min=1, max=MOST_AT_ONCE)
@@ -240,6 +266,93 @@ async def moment_back(
         connection.send_error(msg["id"], refused.code, refused.words)
         return
     connection.send_result(msg["id"], {"back": back, "waiting": waiting})
+
+
+LINE = {vol.Required("id"): str, vol.Required("title"): str, vol.Required("done"): bool}
+PARTS = {
+    vol.Optional("under"): {
+        vol.Required("now"): vol.In(UNDER_WAY),
+        vol.Required("all"): [vol.In(UNDER_WAY)],
+        vol.Optional("since"): str,
+        vol.Required("context"): str,
+    },
+    vol.Optional("today"): {
+        vol.Required("list"): [LINE],
+        vol.Optional("doing"): str,
+        vol.Required("left"): int,
+    },
+    vol.Optional("habits"): {vol.Required("list"): [LINE]},
+    vol.Optional("coming"): {
+        vol.Optional("event"): {
+            vol.Required("title"): str,
+            vol.Required("start"): str,
+            vol.Required("end"): str,
+        },
+        vol.Optional("firm"): {vol.Required("title"): str, vol.Required("day"): str},
+        **{
+            vol.Optional(name): str
+            for name in ("event_starts", "wake", "wind_down", "bedtime")
+        },
+    },
+}
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "forward/shown", vol.Required("parts"): PARTS}
+)
+@forward_only
+@callback
+def shown(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Show what the User chose to have shown here, as it is now."""
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "")
+        return
+    entry.runtime_data.show(msg["parts"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "forward/asks/subscribe"})
+@forward_only
+@callback
+def asks(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Tell Forward what is asked of it here."""
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "")
+        return
+    connection.subscriptions[msg["id"]] = entry.runtime_data.follow(
+        lambda said: connection.send_event(msg["id"], said)
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/asks/answer",
+        vol.Required("ask"): str,
+        vol.Optional("problem"): str,
+    }
+)
+@forward_only
+@callback
+def answer(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Forward says what came of something asked of it."""
+    if entry := _entry(hass):
+        entry.runtime_data.answered(msg["ask"], msg.get("problem"))
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command({vol.Required("type"): "forward/leave"})

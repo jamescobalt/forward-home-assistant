@@ -3,6 +3,27 @@
   "version": 2,
   "reads_from": 2,
   "$defs": {
+    "ticked": {
+      "description": "One Task or Daily Habit on a list. A title hidden from Cloud AI is \"a private Task\" until the User says otherwise.",
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "done"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
     "version": { "type": "integer", "minimum": 1 },
     "home": {
       "type": "object",
@@ -19,10 +40,18 @@
         "domain": { "type": "string" },
         "kind": { "type": "string" },
         "area": { "type": "string" },
+        "device": { "description": "The device it is part of, for one that is.", "type": "object", "required": ["id", "name"], "properties": { "id": { "type": "string" }, "name": { "type": "string" } }, "additionalProperties": false },
+        "climate": { "$ref": "#/$defs/climate" },
         "state": { "type": "string" },
         "at": { "type": "string", "description": "When it came to be so, by Home Assistant's clock." },
         "press": { "type": "string", "description": "Which press a remote, button or doorbell last had. Its state is when." }
       },
+      "additionalProperties": false
+    },
+    "climate": {
+      "description": "What a thermostat reads and is set to, in the home's own degrees; `low` and `high` where it keeps between two. Its state is its mode.",
+      "type": "object",
+      "properties": { "now": { "type": "number" }, "target": { "type": "number" }, "low": { "type": "number" }, "high": { "type": "number" }, "least": { "type": "number" }, "most": { "type": "number" }, "step": { "type": "number" }, "modes": { "type": "array", "items": { "type": "string" } } },
       "additionalProperties": false
     },
     "asItWas": {
@@ -150,6 +179,25 @@
       },
       "additionalProperties": false
     },
+    "forward/home/used request": {
+      "description": "What people at home changed themselves since a moment, at a wall switch, in Home Assistant or by voice: never what an automation did, nor what Forward asked for. `no_history` where Home Assistant stores none.",
+      "type": "object",
+      "required": ["id", "type", "since"],
+      "properties": { "id": { "type": "integer" }, "type": { "const": "forward/home/used" }, "since": { "type": "string" } },
+      "additionalProperties": false
+    },
+    "forward/home/used answer": {
+      "description": "Each use, oldest first: what the thing became, `run` for a scene, a script or a button, and a thermostat's target.",
+      "type": "object",
+      "required": ["uses"],
+      "properties": {
+        "uses": {
+          "type": "array",
+          "items": { "type": "object", "required": ["id", "at", "state"], "properties": { "id": { "type": "string" }, "at": { "type": "string" }, "state": { "type": "string" }, "target": { "type": "number" } }, "additionalProperties": false }
+        }
+      },
+      "additionalProperties": false
+    },
     "forward/do request": {
       "description": "Has the home do one thing with one or more things of a kind. Only what is exposed to Assist, and only the integration's own list of actions.",
       "type": "object",
@@ -196,6 +244,264 @@
       "type": "object",
       "required": ["back", "waiting"],
       "properties": { "back": { "type": "array", "items": { "type": "string" } }, "waiting": { "type": "array", "items": { "$ref": "#/$defs/kept" } } },
+      "additionalProperties": false
+    },
+    "forward/shown request": {
+      "description": "What Forward shows in Home Assistant now: only the parts the User switched on. A part left out is taken out there. Sent as it connects, and whenever it changes.",
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "parts"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "forward/shown"
+        },
+        "parts": {
+          "type": "object",
+          "required": [],
+          "properties": {
+            "under": {
+              "type": "object",
+              "required": [
+                "now",
+                "all",
+                "context"
+              ],
+              "properties": {
+                "now": {
+                  "enum": [
+                    "nothing",
+                    "focus",
+                    "break",
+                    "meditation",
+                    "kickoff",
+                    "wind_down",
+                    "meeting",
+                    "resting"
+                  ]
+                },
+                "all": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "focus",
+                      "break",
+                      "meditation",
+                      "kickoff",
+                      "wind_down",
+                      "meeting",
+                      "resting"
+                    ]
+                  }
+                },
+                "since": {
+                  "type": "string",
+                  "description": "When what is under way began."
+                },
+                "context": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "today": {
+              "type": "object",
+              "required": [
+                "list",
+                "left"
+              ],
+              "properties": {
+                "list": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/ticked"
+                  }
+                },
+                "doing": {
+                  "type": "string"
+                },
+                "left": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            },
+            "habits": {
+              "type": "object",
+              "required": [
+                "list"
+              ],
+              "properties": {
+                "list": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/ticked"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "coming": {
+              "type": "object",
+              "required": [],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "required": [
+                    "title",
+                    "start",
+                    "end"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "start": {
+                      "type": "string"
+                    },
+                    "end": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "event_starts": {
+                  "type": "string"
+                },
+                "firm": {
+                  "type": "object",
+                  "required": [
+                    "title",
+                    "day"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "wake": {
+                  "type": "string"
+                },
+                "wind_down": {
+                  "type": "string"
+                },
+                "bedtime": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "forward/asks/subscribe request": {
+      "description": "Forward hears what is asked of it, from now on.",
+      "type": "object",
+      "required": [
+        "id",
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "forward/asks/subscribe"
+        }
+      },
+      "additionalProperties": false
+    },
+    "forward/asks/subscribe event": {
+      "description": "A tick on one of Forward's lists, or one of its actions. None says a line to the Coach.",
+      "type": "object",
+      "required": [
+        "ask",
+        "do",
+        "with"
+      ],
+      "properties": {
+        "ask": {
+          "type": "string",
+          "description": "Names this asking, for its answer."
+        },
+        "do": {
+          "enum": [
+            "tick_task",
+            "tick_habit",
+            "start_focus_session",
+            "end_focus_session",
+            "take_break",
+            "start_meditation",
+            "start_routine",
+            "finish_task",
+            "check_off_habit",
+            "add_task",
+            "tell_me"
+          ]
+        },
+        "with": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            },
+            "minutes": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "words": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "forward/asks/answer request": {
+      "description": "What came of it.",
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "ask"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "forward/asks/answer"
+        },
+        "ask": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string",
+          "description": "Why it was not done, in words. Left out, it was."
+        }
+      },
       "additionalProperties": false
     },
     "forward/leave request": {
