@@ -55,6 +55,7 @@ ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {
     "scene": {"turn_on": ()},
     "script": {"turn_on": ()},
     "switch": ON_AND_OFF,
+    "todo": {"add_item": ("item",)},
     "vacuum": {"return_to_base": (), "start": (), "stop": ()},
     "valve": {"close_valve": (), "open_valve": ()},
 }

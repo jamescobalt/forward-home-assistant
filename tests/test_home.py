@@ -188,6 +188,12 @@ async def test_a_thing_is_done_as_forward_and_only_with_what_is_exposed(
     assert (await do(["lock.back"], "unlock"))["success"]
     assert len(locks) == 1
 
+    # A line on one of their lists is the one thing done that is words.
+    lists = async_mock_service(hass, "todo", "add_item")
+    a_thing(hass, "todo.shopping", "Shopping list", exposed=True)
+    assert (await do(["todo.shopping"], "add_item", item="Milk"))["success"]
+    assert lists[0].data == {"entity_id": ["todo.shopping"], "item": "Milk"}
+
     # Nothing that is not on the list, and nothing said about how that is not either.
     for entities, action, how in (
         (["light.desk"], "reload", {}),
