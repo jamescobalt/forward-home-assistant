@@ -106,7 +106,7 @@
       "description": "Why something was not done, over HTTP as the body and over the WebSocket as the error's code.",
       "type": "object",
       "required": ["error"],
-      "properties": { "error": { "enum": ["no_code", "wrong_code", "too_many_tries", "too_old", "too_new", "bad_request", "not_there", "cannot_do", "unavailable", "no_answer", "failed", "no_history"] } },
+      "properties": { "error": { "enum": ["no_code", "wrong_code", "too_many_tries", "too_old", "too_new", "bad_request", "not_there", "cannot_do", "unavailable", "no_answer", "failed", "no_history", "no_voice", "busy"] } },
       "additionalProperties": false
     },
     "forward/hello request": {
@@ -208,6 +208,18 @@
         "entities": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$" } },
         "action": { "type": "string" },
         "how": { "type": "object", "additionalProperties": { "type": ["string", "number"] } }
+      },
+      "additionalProperties": false
+    },
+    "forward/say request": {
+      "description": "Words to say on one speaker or voice device, in Home Assistant's own voice. `no_voice` where it has none, and `busy` where speaking would end what is playing there.",
+      "type": "object",
+      "required": ["id", "type", "speaker", "words"],
+      "properties": {
+        "id": { "type": "integer" },
+        "type": { "const": "forward/say" },
+        "speaker": { "type": "string", "pattern": "^(media_player|assist_satellite)\\.[a-z0-9_]+$" },
+        "words": { "type": "string", "minLength": 1, "maxLength": 1000 }
       },
       "additionalProperties": false
     },

@@ -14,10 +14,12 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 import pytest
+from pytest_homeassistant_custom_component.common import async_mock_service
 
 from custom_components.forward.const import DOMAIN
 
 from .conftest import Forward
+from .test_speech import with_a_voice
 
 REPO = os.environ.get("FORWARD_REPO")
 pytestmark = pytest.mark.skipif(not REPO, reason="FORWARD_REPO is not set")
@@ -133,6 +135,35 @@ async def test_forward_connects_follows_and_leaves(forward: Forward) -> None:
             await hass.services.async_call(
                 "forward", "start_routine", {"name": "Party"}, blocking=True
             )
+
+        # A Routine says something on a voice device there.
+        hass.states.async_set(
+            "assist_satellite.hall", "idle", {"friendly_name": "Hall voice device"}
+        )
+        async_expose_entity(hass, "conversation", "assist_satellite.hall", True)
+        announced = async_mock_service(hass, "assist_satellite", "announce")
+        await hub.until(lambda now: now["exposed"] == 3)
+        step = {
+            "name": "home-say",
+            "home": "",
+            "words": "Dinner is ready.",
+            "speaker": "assist_satellite.hall",
+        }
+        routine = await hub.ask(
+            "addRoutine",
+            {
+                "name": "Dinner",
+                "areaId": area["gave"]["id"],
+                "steps": [{"kind": "action", "action": step}],
+            },
+        )
+        hass.config.components.add("tts")
+        with with_a_voice():
+            await hub.ask("startRoutine", {"routineId": routine["gave"]["id"]})
+            async with asyncio.timeout(10):
+                while not announced:  # noqa: ASYNC110
+                    await asyncio.sleep(0.05)
+        assert "Dinner is ready." in announced[0].data["media_id"]
 
         assert "gave" in await hub.ask("disconnectHome")
         await hass.async_block_till_done()

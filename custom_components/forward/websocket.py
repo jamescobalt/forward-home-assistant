@@ -13,7 +13,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
-from . import doing, home, moments, pairing, past, used
+from . import doing, home, moments, pairing, past, speech, used
 from .const import CONF_USER_ID, DOMAIN, READS_FROM, VERSION, cannot_talk
 from .sensor import UNDER_WAY
 
@@ -32,6 +32,7 @@ def register(hass: HomeAssistant) -> None:
         history,
         home_used,
         do,
+        say,
         moment_start,
         moment_back,
         shown,
@@ -191,6 +192,29 @@ async def do(
         await doing.do(
             hass, connection.context(msg), msg["entities"], msg["action"], msg["how"]
         )
+    except doing.Refused as refused:
+        connection.send_error(msg["id"], refused.code, refused.words)
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/say",
+        vol.Required("speaker"): cv.entity_id,
+        vol.Required("words"): vol.All(str, vol.Length(min=1, max=speech.LONGEST)),
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def say(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Say words on a speaker or a voice device, in Home Assistant's own voice."""
+    try:
+        await speech.say(hass, connection.context(msg), msg["speaker"], msg["words"])
     except doing.Refused as refused:
         connection.send_error(msg["id"], refused.code, refused.words)
         return

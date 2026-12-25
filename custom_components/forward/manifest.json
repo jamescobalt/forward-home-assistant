@@ -1,7 +1,7 @@
 {
   "domain": "forward",
   "name": "Forward",
-  "after_dependencies": ["person", "recorder"],
+  "after_dependencies": ["assist_satellite", "media_player", "person", "recorder", "tts"],
   "codeowners": ["@jamescobalt"],
   "config_flow": true,
   "dependencies": ["http", "websocket_api", "homeassistant"],
