@@ -29,9 +29,9 @@ async def cameras(paired: Forward) -> Forward:
 def seeing(kind: str = "image/jpg", content: bytes = b"a picture") -> Any:
     """Stand in for Home Assistant's cameras, whose packages may not be installed."""
 
-    async def got(_hass: HomeAssistant, camera: str, *, width: int) -> Any:
+    async def got(_hass: HomeAssistant, camera: str, *, width: int, height: int) -> Any:
         assert camera == "camera.door"
-        assert width == still.WIDE
+        assert (width, height) == (still.WIDE, still.HIGH)
         if not content:
             raise HomeAssistantError("Unable to get image")
         return SimpleNamespace(content_type=kind, content=content)

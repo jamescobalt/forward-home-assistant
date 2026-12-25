@@ -130,6 +130,19 @@ def people(hass: HomeAssistant) -> list[dict[str, str]]:
 
 
 @callback
+def said_at_home(hass: HomeAssistant) -> list[str]:
+    """Every state of a person that is at home: home itself, and each room no zone is named as."""
+    zones = {each.name.casefold() for each in hass.states.async_all("zone")}
+    rooms = {
+        said
+        for area in ar.async_get(hass).async_list_areas()
+        for said in (area.name, area.id)
+        if said.casefold() not in zones
+    }
+    return [STATE_HOME, *sorted(rooms - {STATE_HOME})]
+
+
+@callback
 def at_home(hass: HomeAssistant, said: str) -> bool | None:
     """Whether what a person's state says is at home, or nothing where it does not say."""
     if said in (STATE_UNKNOWN, STATE_UNAVAILABLE):

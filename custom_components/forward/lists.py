@@ -11,6 +11,7 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import Context, HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from .doing import FAILURES, WITHIN_SECONDS, Refused
 from .exposure import exposed
@@ -20,6 +21,13 @@ TODO = "todo"
 CAN = {"add": 1, "change": 4}
 MOST_ITEMS = 500
 LOCKS = "forward_list_locks"
+# Services whose lists give only what is still to do: an item ticked off there is no longer on the list.
+TICKED_LEAVE = {"todoist", "remember_the_milk"}
+
+
+def _same(one: str, other: str) -> bool:
+    """Whether two titles are one: a service may trim or capitalize what it is given."""
+    return " ".join(one.split()).casefold() == " ".join(other.split()).casefold()
 
 
 def _allowed(hass: HomeAssistant, entity: str, what: str | None = None) -> int:
@@ -74,6 +82,11 @@ async def _items(
     ]
 
 
+def _ticked_leave(hass: HomeAssistant, entity: str) -> bool:
+    entry = er.async_get(hass).async_get(entity)
+    return entry is not None and entry.platform in TICKED_LEAVE
+
+
 async def read(hass: HomeAssistant, context: Context, entity: str) -> dict[str, Any]:
     """Give a list's items, and what may be done with it from outside."""
     features = _allowed(hass, entity)
@@ -84,6 +97,7 @@ async def read(hass: HomeAssistant, context: Context, entity: str) -> dict[str, 
     return {
         "items": items,
         "can": [each for each, bit in CAN.items() if features & bit],
+        **({"ticked_leave": True} if _ticked_leave(hass, entity) else {}),
     }
 
 
@@ -97,7 +111,7 @@ async def add(
         before = {each["id"] for each in await _items(hass, context, entity)}
         await _call(hass, context, entity, "add_item", item=title)
         for each in await _items(hass, context, entity):
-            if each["id"] not in before and each["title"] == title:
+            if each["id"] not in before and _same(each["title"], title):
                 return {"id": each["id"]}
     # A list kept by an online service may take a while to say what was added. The next reading finds it.
     raise Refused("no_answer")

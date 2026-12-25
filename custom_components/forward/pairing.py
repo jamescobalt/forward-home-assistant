@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 import hmac
+from ipaddress import ip_address
 import logging
 import secrets
 from typing import TYPE_CHECKING, Any, Final
@@ -20,8 +21,13 @@ from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.const import __version__ as HOME_ASSISTANT_VERSION
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import instance_id
-from homeassistant.helpers.network import NoURLAvailableError, get_url
+from homeassistant.helpers.network import (
+    NoURLAvailableError,
+    get_url,
+    is_cloud_connection,
+)
 from homeassistant.util.hass_dict import HassKey
+from homeassistant.util.network import is_local
 
 from .const import ACCOUNT_NAME, DOMAIN, READS_FROM, VERSION, cannot_talk
 
@@ -101,7 +107,8 @@ async def home(hass: HomeAssistant) -> dict[str, str]:
 def outside(hass: HomeAssistant) -> dict[str, str]:
     """The address this Home Assistant has away from home, if it has one."""
     try:
-        return {"outside": get_url(hass, allow_internal=False)}
+        # On the internet, only one nobody on the way can read.
+        return {"outside": get_url(hass, allow_internal=False, require_ssl=True)}
     except NoURLAvailableError:
         return {}
 
@@ -251,8 +258,14 @@ class ProveView(HomeAssistantView):
     requires_auth = False
 
     async def post(self, request: web.Request) -> web.Response:
-        """Answer whoever asks: only the holder of a sign-in can read anything in it."""
+        """Answer whoever asks on this home's own network.
+
+        Asked from outside, it may be for somebody who answers in this home's place on another network and
+        would pass the answer on as their own. From outside, the address itself shows whose it is.
+        """
         hass = request.app[KEY_HASS]
+        if is_cloud_connection(hass) or not self._here(request.remote):
+            return self.json({"error": "not_here"}, status_code=403)
         try:
             if (request.content_length or 0) > MOST_BYTES:
                 raise ValueError
@@ -269,3 +282,9 @@ class ProveView(HomeAssistantView):
             for sign_in in user.refresh_tokens.values()
         ]
         return self.json({"home": await instance_id.async_get(hass), "proofs": proofs})
+
+    def _here(self, remote: str | None) -> bool:
+        try:
+            return is_local(ip_address(remote or ""))
+        except ValueError:
+            return False

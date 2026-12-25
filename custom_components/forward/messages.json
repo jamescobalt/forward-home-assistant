@@ -180,7 +180,8 @@
         "you": {
           "type": "array",
           "items": { "type": "object", "required": ["at", "home"], "properties": { "at": { "type": "string" }, "home": { "type": ["boolean", "null"] } }, "additionalProperties": false }
-        }
+        },
+        "cut": { "description": "Those that changed so often that only their latest changes are given.", "type": "array", "items": { "type": "string" } }
       },
       "additionalProperties": false
     },
@@ -237,7 +238,8 @@
             "additionalProperties": false
           }
         },
-        "can": { "type": "array", "items": { "enum": ["add", "change"] } }
+        "can": { "type": "array", "items": { "enum": ["add", "change"] } },
+        "ticked_leave": { "description": "Whether an item ticked off is no longer given, as from a service that lists only what is still to do.", "type": "boolean" }
       },
       "additionalProperties": false
     },

@@ -19,6 +19,7 @@ from homeassistant.core import Context, HomeAssistant, callback
 from .const import DOMAIN
 from .doing import ACTIONS, FAILURES, Refused
 from .exposure import exposed
+from .home import said_at_home
 
 AUTOMATION = "automation"
 UNSAID = [STATE_UNAVAILABLE, STATE_UNKNOWN]
@@ -62,15 +63,18 @@ def _plain(words: Any) -> str:
     return words
 
 
-def _start(each: dict[str, Any], person: str | None) -> dict[str, Any]:
+def _start(
+    each: dict[str, Any], person: str | None, at_home: list[str]
+) -> dict[str, Any]:
     match each["kind"]:
         case "state":
             return {
                 "trigger": "state",
                 "entity_id": [each["entity"]],
                 "to": each["to"],
-                # One that begins to answer again has not just become anything.
-                "not_from": UNSAID,
+                # One that begins to answer again has not just become anything, nor
+                # has one that goes from finished to ready, or from paused to playing.
+                "not_from": [*UNSAID, *each["to"]],
             }
         case "number":
             return {
@@ -87,19 +91,22 @@ def _start(each: dict[str, Any], person: str | None) -> dict[str, Any]:
         case "sun":
             return {"trigger": "sun", "event": each["event"]}
         case _:
-            home = {"to": "home"} if each["home"] else {"from": "home"}
-            left = {} if each["home"] else {"not_to": UNSAID}
-            came = {"not_from": UNSAID} if each["home"] else {}
+            # A tracker that knows the room says it in place of "home": going from
+            # room to room is neither coming nor going.
             return {
                 "trigger": "state",
                 "entity_id": [_who(person)],
-                **home,
-                **left,
-                **came,
+                **(
+                    {"to": at_home, "not_from": [*UNSAID, *at_home]}
+                    if each["home"]
+                    else {"from": at_home, "not_to": [*UNSAID, *at_home]}
+                ),
             }
 
 
-def _condition(each: dict[str, Any], person: str | None) -> dict[str, Any]:
+def _condition(
+    each: dict[str, Any], person: str | None, at_home: list[str]
+) -> dict[str, Any]:
     match each["kind"]:
         case "state":
             return {
@@ -118,15 +125,13 @@ def _condition(each: dict[str, Any], person: str | None) -> dict[str, Any]:
                 **({"weekday": _days(each)} if "days" in each else {}),
             }
         case _:
-            at_home = {
+            there = {
                 "condition": "state",
                 "entity_id": _who(person),
-                "state": "home",
+                "state": at_home,
             }
             return (
-                at_home
-                if each["home"]
-                else {"condition": "not", "conditions": [at_home]}
+                there if each["home"] else {"condition": "not", "conditions": [there]}
             )
 
 
@@ -184,11 +189,14 @@ async def compose(
         person.split(".")[0] != "person" or hass.states.get(person) is None
     ):
         raise Refused("cannot_do")
+    at_home = said_at_home(hass)
     config = {
         "alias": _plain(name),
         "description": MADE_BY,
-        "triggers": [_start(each, person) for each in plan["starts"]],
-        "conditions": [_condition(each, person) for each in plan["conditions"]],
+        "triggers": [_start(each, person, at_home) for each in plan["starts"]],
+        "conditions": [
+            _condition(each, person, at_home) for each in plan["conditions"]
+        ],
         "actions": [_action(each) for each in plan["actions"]],
         "mode": "single",
     }

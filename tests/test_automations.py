@@ -4,6 +4,7 @@ from typing import Any
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import async_mock_service
@@ -161,3 +162,33 @@ async def test_only_exposed_things_and_only_plain_words(home: Forward) -> None:
     assert await code(starts=[{"kind": "person", "home": True}]) == "cannot_do"
     # Nothing that is not one of Forward's own few kinds.
     assert await code(actions=[{"action": "shell_command.x"}]) == "invalid_format"
+
+
+async def test_one_finish_and_one_leaving_each_run_it_once(home: Forward) -> None:
+    hass = home.hass
+    ar.async_get(hass).async_create("Study")
+    socket = await home.connect()
+    states = ["finished", "ready", "inactive"]
+    plan = a_plan(
+        starts=[
+            {"kind": "state", "entity": "sensor.dryer", "to": states},
+            {"kind": "person", "home": False},
+        ]
+    )
+    answer = await compose(socket, plan, person="person.robin")
+    told = async_mock_service(hass, "forward", "tell_me")
+    stored = {"automation": [{"id": "forward_1", **answer["result"]["config"]}]}
+    hass.states.async_set("person.robin", "home")
+    with patch(
+        "homeassistant.config.load_yaml_config_file", autospec=True, return_value=stored
+    ):
+        await hass.services.async_call("automation", "reload", blocking=True)
+    for state in ("running", *states):
+        hass.states.async_set("sensor.dryer", state)
+        await hass.async_block_till_done()
+    assert len(told) == 1
+    # From room to room is not leaving; out of the last room is.
+    for where, runs in (("Study", 1), ("home", 1), ("Study", 1), ("not_home", 2)):
+        hass.states.async_set("person.robin", where)
+        await hass.async_block_till_done()
+        assert len(told) == runs, where

@@ -14,6 +14,7 @@ from .exposure import exposed
 
 CAMERA = "camera"
 WIDE = 1280
+HIGH = 960
 TAKES_AT_MOST_SECONDS = 10
 # Larger than this it is not sent: a still is a few hundred kilobytes.
 MOST_BYTES = 3_000_000
@@ -34,7 +35,8 @@ async def still(hass: HomeAssistant, camera: str) -> dict[str, Any]:
 
     try:
         async with asyncio.timeout(TAKES_AT_MOST_SECONDS):
-            image = await async_get_image(hass, camera, width=WIDE)
+            # Home Assistant makes a picture smaller only when it is given both.
+            image = await async_get_image(hass, camera, width=WIDE, height=HIGH)
     except TimeoutError as error:
         raise Refused("no_answer") from error
     except FAILURES as error:

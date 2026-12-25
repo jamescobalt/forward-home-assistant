@@ -3,7 +3,9 @@
 from datetime import timedelta
 import hmac
 from typing import Any
+from unittest.mock import patch
 
+from aiohttp import web
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -212,3 +214,15 @@ async def test_it_shows_so_as_soon_as_the_code_is_taken(forward: Forward) -> Non
     client = await forward.web()
     answered = await client.post("/api/forward/prove", json={"nonce": "n" * 48})
     assert len((await answered.json())["proofs"]) == 1
+
+
+async def test_it_shows_so_only_to_this_homes_own_network(paired: Forward) -> None:
+    client = await paired.web()
+    for remote, cloud in (("203.0.113.9", False), ("127.0.0.1", True)):
+        with (
+            patch.object(web.Request, "remote", remote),
+            patch.object(pairing, "is_cloud_connection", return_value=cloud),
+        ):
+            answered = await client.post("/api/forward/prove", json={"nonce": "n" * 48})
+        assert answered.status == 403
+        assert "proofs" not in await answered.text()

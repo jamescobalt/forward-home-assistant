@@ -23,7 +23,7 @@ def _changes(states: list[State]) -> list[State]:
     for state in states:
         if not kept or kept[-1].state != state.state:
             kept.append(state)
-    return kept[-MOST_CHANGES:]
+    return kept
 
 
 async def past(
@@ -63,6 +63,8 @@ async def past(
         home = at_home(hass, state.state)
         if not you or you[-1]["home"] != home:
             you.append({"at": at(state), "home": home})
+    changed = {each: _changes(found.get(each, [])) for each in things}
+    cut = [each for each, states in changed.items() if len(states) > MOST_CHANGES]
     return {
         "entities": {
             each: [
@@ -71,9 +73,10 @@ async def past(
                     "state": state.state,
                     **({"press": press} if (press := pressed(state)) else {}),
                 }
-                for state in _changes(found.get(each, []))
+                for state in states[-MOST_CHANGES:]
             ]
-            for each in things
+            for each, states in changed.items()
         },
         **({"you": you} if person else {}),
+        **({"cut": cut} if cut else {}),
     }
