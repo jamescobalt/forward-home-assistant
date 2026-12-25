@@ -7,13 +7,16 @@ import os
 from pathlib import Path
 from typing import Any
 
+from homeassistant.components.config import automation as editor
 from homeassistant.components.conversation import async_converse
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+from homeassistant.config import async_hass_config_yaml
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import async_mock_service
 
@@ -22,6 +25,12 @@ from custom_components.forward.const import DOMAIN
 from .conftest import Forward
 from .test_speech import with_a_voice
 
+MINE = """# My own.
+- id: '1700000000000'
+  alias: Porch at night
+  triggers: []
+  actions: []
+"""
 REPO = os.environ.get("FORWARD_REPO")
 pytestmark = pytest.mark.skipif(not REPO, reason="FORWARD_REPO is not set")
 
@@ -53,8 +62,20 @@ async def becomes(hass: HomeAssistant, entity_id: str, state: str) -> None:
             await asyncio.sleep(0.1)
 
 
-async def test_forward_connects_follows_and_leaves(forward: Forward) -> None:
+async def test_forward_connects_follows_and_leaves(
+    forward: Forward, tmp_path: Path
+) -> None:
     hass: HomeAssistant = forward.hass
+    # Its configuration is a folder of the test's own, set up as a new Home Assistant is.
+    hass.config.config_dir = str(tmp_path)
+    (tmp_path / "configuration.yaml").write_text(
+        "automation: !include automations.yaml\n"
+    )
+    (tmp_path / "automations.yaml").write_text(MINE)
+    editor.async_setup(hass)
+    assert await async_setup_component(
+        hass, "automation", await async_hass_config_yaml(hass)
+    )
     study = ar.async_get(hass).async_create("Study")
     for name in ("desk", "back"):
         entry = er.async_get(hass).async_get_or_create(
@@ -136,6 +157,33 @@ async def test_forward_connects_follows_and_leaves(forward: Forward) -> None:
             await hass.services.async_call(
                 "forward", "start_routine", {"name": "Party"}, blocking=True
             )
+
+        # The Coach writes an automation through Home Assistant's own editor, once the User said yes, and Undo takes it out.
+        async def coach(**given: Any) -> None:
+            line = json.dumps(["home_automation", given])
+            assert "gave" in await hub.ask("sayToCoach", {"text": line})
+
+        stored = tmp_path / "automations.yaml"
+        await coach(
+            do="add",
+            name="Desk at sunset",
+            starts=[{"sun": "sets"}],
+            then=[{"do": "off", "things": ["light.desk"]}, {"tell": "It's dark."}],
+        )
+        assert "Desk at sunset" not in stored.read_text()
+        assert "is saved in Home Assistant" in (await hub.ask("yes"))["gave"]
+        assert hass.states.get("automation.desk_at_sunset").state == "on"
+        assert "Porch at night" in stored.read_text()
+        listed = (await hub.ask("homeAutomations"))["gave"]["automations"]
+        assert [(each["name"], each["made"]) for each in listed] == [
+            ("Desk at sunset", True),
+            ("Porch at night", False),
+        ]
+        assert "taken out" in (await hub.ask("undo"))["gave"]
+        assert "Desk at sunset" not in stored.read_text()
+        assert "Porch at night" in stored.read_text()
+        await hass.async_block_till_done()
+        assert hass.states.get("automation.desk_at_sunset") is None
 
         # A Routine says something on a voice device there.
         hall = er.async_get(hass).async_get_or_create(

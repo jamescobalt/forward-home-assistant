@@ -13,7 +13,18 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
-from . import doing, home, lists, moments, pairing, past, speech, still, used
+from . import (
+    automations,
+    doing,
+    home,
+    lists,
+    moments,
+    pairing,
+    past,
+    speech,
+    still,
+    used,
+)
 from .const import CONF_USER_ID, DOMAIN, READS_FROM, VERSION, cannot_talk
 from .sensor import UNDER_WAY
 from .shown import Turn
@@ -38,6 +49,9 @@ def register(hass: HomeAssistant) -> None:
         list_read,
         list_add,
         list_change,
+        automations_listed,
+        automation_switched,
+        automation_composed,
         moment_start,
         moment_back,
         shown,
@@ -299,6 +313,155 @@ async def list_change(
             msg.get("title"),
             msg.get("done"),
         )
+    except doing.Refused as refused:
+        connection.send_error(msg["id"], refused.code, refused.words)
+        return
+    connection.send_result(msg["id"], answer)
+
+
+HOME = {vol.Required("kind"): "person", vol.Required("home"): bool}
+CLOCK = vol.All(str, vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$"))
+SOME_DAYS = [vol.In(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"))]
+STATES = vol.All([str], vol.Length(min=1, max=100))
+NUMBER = vol.Any(int, float)
+# What an automation of Forward's may be made of, and nothing else.
+PLAN = vol.Schema(
+    {
+        vol.Required("starts"): vol.All(
+            [
+                vol.Any(
+                    {
+                        vol.Required("kind"): "state",
+                        vol.Required("entity"): cv.entity_id,
+                        vol.Required("to"): STATES,
+                    },
+                    {
+                        vol.Required("kind"): "number",
+                        vol.Required("entity"): cv.entity_id,
+                        vol.Optional("above"): NUMBER,
+                        vol.Optional("below"): NUMBER,
+                    },
+                    {
+                        vol.Required("kind"): "time",
+                        vol.Required("at"): CLOCK,
+                        vol.Optional("days"): SOME_DAYS,
+                    },
+                    {
+                        vol.Required("kind"): "sun",
+                        vol.Required("event"): vol.In(("sunrise", "sunset")),
+                    },
+                    HOME,
+                )
+            ],
+            vol.Length(min=1, max=20),
+        ),
+        vol.Required("conditions"): vol.All(
+            [
+                vol.Any(
+                    {
+                        vol.Required("kind"): "state",
+                        vol.Required("entity"): cv.entity_id,
+                        vol.Required("is"): STATES,
+                    },
+                    {
+                        vol.Required("kind"): "time",
+                        vol.Optional("after"): CLOCK,
+                        vol.Optional("before"): CLOCK,
+                        vol.Optional("days"): SOME_DAYS,
+                    },
+                    HOME,
+                )
+            ],
+            vol.Length(max=20),
+        ),
+        vol.Required("actions"): vol.All(
+            [
+                vol.Any(
+                    {
+                        vol.Required("kind"): "do",
+                        vol.Required("entities"): vol.All(
+                            [cv.entity_id], vol.Length(min=1, max=50)
+                        ),
+                        vol.Required("action"): str,
+                        vol.Required("how"): {str: vol.Any(str, int, float)},
+                    },
+                    {
+                        vol.Required("kind"): "wait",
+                        vol.Required("minutes"): vol.All(
+                            int, vol.Range(min=1, max=1440)
+                        ),
+                    },
+                    {
+                        vol.Required("kind"): "tell",
+                        vol.Required("words"): vol.All(str, vol.Length(min=1, max=200)),
+                    },
+                )
+            ],
+            vol.Length(min=1, max=50),
+        ),
+    }
+)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "forward/automations"})
+@forward_only
+@callback
+def automations_listed(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Give every automation there is."""
+    connection.send_result(msg["id"], {"automations": automations.every(hass)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/automations/switch",
+        vol.Required("automation"): cv.entity_id,
+        vol.Required("on"): bool,
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def automation_switched(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Switch an automation on or off."""
+    try:
+        answer = await automations.switch(
+            hass, connection.context(msg), msg["automation"], msg["on"]
+        )
+    except doing.Refused as refused:
+        connection.send_error(msg["id"], refused.code, refused.words)
+        return
+    connection.send_result(msg["id"], answer)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/automations/compose",
+        vol.Required("name"): vol.All(str, vol.Length(min=1, max=255)),
+        vol.Required("plan"): PLAN,
+        vol.Optional("person"): cv.entity_id,
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def automation_composed(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Make a plan of Forward's into Home Assistant's own form, and store nothing."""
+    try:
+        answer = {
+            "config": await automations.compose(
+                hass, msg["name"], msg["plan"], msg.get("person")
+            )
+        }
     except doing.Refused as refused:
         connection.send_error(msg["id"], refused.code, refused.words)
         return
