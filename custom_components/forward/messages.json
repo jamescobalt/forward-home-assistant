@@ -211,6 +211,52 @@
       },
       "additionalProperties": false
     },
+    "forward/list request": {
+      "description": "The items of a to-do list.",
+      "type": "object",
+      "required": ["id", "type", "list"],
+      "properties": { "id": { "type": "integer" }, "type": { "const": "forward/list" }, "list": { "type": "string" } },
+      "additionalProperties": false
+    },
+    "forward/list answer": {
+      "description": "Every item with an id of its own, and what may be done with the list from outside.",
+      "type": "object",
+      "required": ["items", "can"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "done"],
+            "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "done": { "type": "boolean" } },
+            "additionalProperties": false
+          }
+        },
+        "can": { "type": "array", "items": { "enum": ["add", "change"] } }
+      },
+      "additionalProperties": false
+    },
+    "forward/list/add request": {
+      "description": "Adds an item to a to-do list.",
+      "type": "object",
+      "required": ["id", "type", "list", "title"],
+      "properties": { "id": { "type": "integer" }, "type": { "const": "forward/list/add" }, "list": { "type": "string" }, "title": { "type": "string", "maxLength": 255 } },
+      "additionalProperties": false
+    },
+    "forward/list/add answer": {
+      "description": "The id of the item added.",
+      "type": "object",
+      "required": ["id"],
+      "properties": { "id": { "type": "string" } },
+      "additionalProperties": false
+    },
+    "forward/list/change request": {
+      "description": "Renames an item, ticks it off, or unticks it. Answered with nothing once done.",
+      "type": "object",
+      "required": ["id", "type", "list", "item"],
+      "properties": { "id": { "type": "integer" }, "type": { "const": "forward/list/change" }, "list": { "type": "string" }, "item": { "type": "string" }, "title": { "type": "string", "maxLength": 255 }, "done": { "type": "boolean" } },
+      "additionalProperties": false
+    },
     "forward/still request": {
       "description": "What a camera sees now, fetched as the User asks.",
       "type": "object",

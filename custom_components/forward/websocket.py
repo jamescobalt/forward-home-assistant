@@ -13,7 +13,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
-from . import doing, home, moments, pairing, past, speech, still, used
+from . import doing, home, lists, moments, pairing, past, speech, still, used
 from .const import CONF_USER_ID, DOMAIN, READS_FROM, VERSION, cannot_talk
 from .sensor import UNDER_WAY
 from .shown import Turn
@@ -35,6 +35,9 @@ def register(hass: HomeAssistant) -> None:
         do,
         say,
         camera_still,
+        list_read,
+        list_add,
+        list_change,
         moment_start,
         moment_back,
         shown,
@@ -221,6 +224,85 @@ async def say(
         connection.send_error(msg["id"], refused.code, refused.words)
         return
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/list",
+        vol.Required("list"): cv.entity_id,
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def list_read(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Give the items of a to-do list."""
+    try:
+        answer = await lists.read(hass, connection.context(msg), msg["list"])
+    except doing.Refused as refused:
+        connection.send_error(msg["id"], refused.code, refused.words)
+        return
+    connection.send_result(msg["id"], answer)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/list/add",
+        vol.Required("list"): cv.entity_id,
+        vol.Required("title"): vol.All(str, vol.Length(min=1, max=255)),
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def list_add(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Add an item to a to-do list."""
+    try:
+        answer = await lists.add(
+            hass, connection.context(msg), msg["list"], msg["title"]
+        )
+    except doing.Refused as refused:
+        connection.send_error(msg["id"], refused.code, refused.words)
+        return
+    connection.send_result(msg["id"], answer)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/list/change",
+        vol.Required("list"): cv.entity_id,
+        vol.Required("item"): str,
+        vol.Optional("title"): vol.All(str, vol.Length(min=1, max=255)),
+        vol.Optional("done"): bool,
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def list_change(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Rename an item, tick it off, or untick it."""
+    try:
+        answer = await lists.change(
+            hass,
+            connection.context(msg),
+            msg["list"],
+            msg["item"],
+            msg.get("title"),
+            msg.get("done"),
+        )
+    except doing.Refused as refused:
+        connection.send_error(msg["id"], refused.code, refused.words)
+        return
+    connection.send_result(msg["id"], answer)
 
 
 @websocket_api.websocket_command(
