@@ -63,6 +63,8 @@ class Shown:
     @callback
     def follow(self, tell: Callable[[dict[str, Any]], None]) -> Callable[[], None]:
         """Forward is here, and hears what is asked of it. Gives what is done as it goes."""
+        # What was asked over a connection that this one follows is answered by nobody.
+        self._lose()
         self._tell = tell
 
         @callback
@@ -72,12 +74,16 @@ class Shown:
                 return
             self._tell = None
             self.parts = None
-            for each in self._waiting.values():
-                if not each.done():
-                    each.set_exception(_lost())
+            self._lose()
             async_dispatcher_send(self.hass, self.signal)
 
         return gone
+
+    @callback
+    def _lose(self) -> None:
+        for each in self._waiting.values():
+            if not each.done():
+                each.set_exception(_lost())
 
     @callback
     def show(self, parts: dict[str, dict[str, Any]]) -> None:
@@ -107,10 +113,13 @@ class Shown:
         self.answered(ask, None)
 
     @callback
-    def taken(self, ask: str) -> None:
-        """Forward has a line, and is answering it."""
-        if event := self._taken.get(ask):
-            event.set()
+    def taken(self, ask: str) -> bool:
+        """Forward is about to answer a line. Says whether it still may: too late, another has."""
+        event = self._taken.get(ask)
+        if event is None or self._waiting[ask].done():
+            return False
+        event.set()
+        return True
 
     async def talk(self, **given: Any) -> Turn | None:
         """Say a line to the Coach. Nothing when Forward does not have it, so another may answer it.
@@ -125,12 +134,14 @@ class Shown:
         try:
             self._tell({"ask": ask, "do": "say_to_coach", "with": given})
             has_it = self.hass.async_create_task(taken.wait())
-            await asyncio.wait(
-                {has_it, waiting},
-                timeout=TAKES_WITHIN,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            has_it.cancel()
+            try:
+                await asyncio.wait(
+                    {has_it, waiting},
+                    timeout=TAKES_WITHIN,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                has_it.cancel()
             if not taken.is_set():
                 return None
             async with asyncio.timeout(COACH_WITHIN):

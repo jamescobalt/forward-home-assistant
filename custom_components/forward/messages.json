@@ -437,7 +437,7 @@
       "additionalProperties": false
     },
     "forward/asks/subscribe event": {
-      "description": "A tick on one of Forward's lists, one of its actions, or a line said to the Coach on a voice device (`say_to_coach`), which no automation can send.",
+      "description": "A tick on one of Forward's lists, one of its actions, or a line said to the Coach on a voice device (`say_to_coach`), never one that somebody signed in there, or an automation of theirs, had processed.",
       "type": "object",
       "required": [
         "ask",
@@ -491,10 +491,10 @@
               "description": "What was said on the voice device."
             },
             "place": {
-              "description": "The voice device, by its entity or, with none, its device; its name, and its room.",
+              "description": "The voice device, by its entity; its name, and its room.",
               "type": "object",
-              "required": ["id", "name"],
-              "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "area": { "type": "string" } },
+              "required": ["id", "key", "name"],
+              "properties": { "id": { "type": "string" }, "key": { "type": "string", "description": "Its own for good, whatever its entity is renamed to." }, "name": { "type": "string" }, "area": { "type": "string" } },
               "additionalProperties": false
             }
           },
@@ -527,7 +527,7 @@
         },
         "taken": {
           "const": true,
-          "description": "Forward has the line said, and nobody else is to answer it. The answer follows in another. One Forward cannot take is given its `problem` with no `taken` before it."
+          "description": "Forward is about to answer the line said, so nobody else is to. Refused as `not_there` when that is too late, and then Forward does nothing with it. The answer follows in another. One Forward cannot take is given its `problem` with no `taken` before it."
         },
         "words": {
           "type": "string",

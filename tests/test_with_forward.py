@@ -138,8 +138,11 @@ async def test_forward_connects_follows_and_leaves(forward: Forward) -> None:
             )
 
         # A Routine says something on a voice device there.
+        hall = er.async_get(hass).async_get_or_create(
+            "assist_satellite", "test", "hall", suggested_object_id="hall"
+        )
         hass.states.async_set(
-            "assist_satellite.hall", "idle", {"friendly_name": "Hall voice device"}
+            hall.entity_id, "idle", {"friendly_name": "Hall voice device"}
         )
         async_expose_entity(hass, "conversation", "assist_satellite.hall", True)
         announced = async_mock_service(hass, "assist_satellite", "announce")

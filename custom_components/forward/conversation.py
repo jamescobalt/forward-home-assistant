@@ -65,8 +65,9 @@ class Coach(ConversationEntity):
     @override
     async def async_process(self, user_input: ConversationInput) -> ConversationResult:
         """Have the Coach answer, or Home Assistant's own assistant."""
-        place = _place(self.hass, user_input)
-        # Only what is said on a device is the User's word: an automation can have any words processed.
+        place = None if user_input.context.user_id else _place(self.hass, user_input)
+        # A voice device speaks for nobody in particular. Whoever is signed in here can have any words processed, and
+        # name any device as they do: those carry who asked, and are never the User's word to the Coach.
         turn = place and await self.shown.talk(
             text=user_input.text[:LONGEST], place=place
         )
@@ -106,16 +107,16 @@ def _place(hass: HomeAssistant, said: ConversationInput) -> dict[str, Any] | Non
             None,
         )
     entry = entities.async_get(satellite) if satellite else None
-    if entry is not None and entry.device_id is not None:
-        device_id = entry.device_id
-    device = dr.async_get(hass).async_get(device_id) if device_id else None
-    state = hass.states.get(satellite) if satellite else None
-    if state is None and device is None:
+    if entry is None or entry.domain != SATELLITE:
         return None
+    device = dr.async_get(hass).async_get(entry.device_id) if entry.device_id else None
+    state = hass.states.get(entry.entity_id)
     name = (device and (device.name_by_user or device.name)) or (state and state.name)
-    area = (entry and entry.area_id) or (device and device.area_id)
+    area = entry.area_id or (device and device.area_id)
     return {
-        "id": satellite or f"device.{device_id}",
+        "id": entry.entity_id,
+        # An entity's id can be given to another device: this is its own for good.
+        "key": entry.id,
         "name": name or "A voice device",
         **({"area": area} if area else {}),
     }

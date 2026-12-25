@@ -380,7 +380,9 @@ def answer(
     """Forward says what came of something asked of it."""
     if entry := _entry(hass):
         if "taken" in msg:
-            entry.runtime_data.taken(msg["ask"])
+            if not entry.runtime_data.taken(msg["ask"]):
+                connection.send_error(msg["id"], "not_there", "")
+                return
         elif "words" in msg:
             entry.runtime_data.said(
                 msg["ask"], Turn(msg["words"], msg.get("more", False))

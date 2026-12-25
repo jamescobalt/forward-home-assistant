@@ -47,9 +47,11 @@ async def hub(hass: HomeAssistant, paired: Forward) -> Hub:
     return following
 
 
-def says(hass: HomeAssistant, text: str, **where: Any) -> asyncio.Task:
+def says(
+    hass: HomeAssistant, text: str, user: str | None = None, **where: Any
+) -> asyncio.Task:
     return hass.async_create_task(
-        async_converse(hass, text, "talk", Context(), "en", COACH, **where)
+        async_converse(hass, text, "talk", Context(user_id=user), "en", COACH, **where)
     )
 
 
@@ -96,6 +98,7 @@ async def test_what_is_said_goes_to_the_coach_with_the_device_and_its_room(
         "text": "Turn off the lights",
         "place": {
             "id": satellite,
+            "key": er.async_get(hass).async_get(satellite).id,
             "name": "Kitchen voice device",
             "area": "kitchen",
         },
@@ -135,8 +138,26 @@ async def test_home_assistants_own_assistant_answers_when_forward_does_not_have_
         assert spoken(await talking) == "Its own assistant."
         # What an automation has processed is on no device, and is never the User's word.
         assert await says(hass, "four")
+        # Nor what somebody signed in had processed, whichever device they name, or a device that is no voice device.
+        assert await says(hass, "five", user="someone", satellite_id=kitchen[0])
+        assert await says(hass, "six", satellite_id="light.desk")
+        assert (await hub.send("forward/asks/answer", ask="x", problem="y"))["success"]
         assert hub.asked == []
-    assert heard == ["one", "two", "three", "four"]
+    assert heard == ["one", "two", "three", "four", "five", "six"]
+
+
+async def test_too_late_forward_is_told_another_has_answered(
+    hass: HomeAssistant,
+    kitchen: tuple[str, str],
+    hub: Hub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(shown, "TAKES_WITHIN", 0.05)
+    with own_assistant([]):
+        await says(hass, "Open the garage", satellite_id=kitchen[0])
+    said = (await hub.socket.receive_json())["event"]
+    late = await hub.send("forward/asks/answer", ask=said["ask"], taken=True)
+    assert late["error"]["code"] == "not_there"
 
 
 async def test_once_forward_has_it_nobody_else_answers(
