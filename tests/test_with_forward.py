@@ -7,9 +7,10 @@ import os
 from pathlib import Path
 from typing import Any
 
+from homeassistant.components.conversation import async_converse
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.config_entries import SOURCE_USER
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
@@ -164,6 +165,18 @@ async def test_forward_connects_follows_and_leaves(forward: Forward) -> None:
                 while not announced:  # noqa: ASYNC110
                     await asyncio.sleep(0.05)
         assert "Dinner is ready." in announced[0].data["media_id"]
+
+        # What is said on that voice device is answered by the Hub, and starts something there.
+        said = await async_converse(
+            hass,
+            "Start a Focus Session",
+            None,
+            Context(),
+            "en",
+            "conversation.forward_coach",
+            satellite_id="assist_satellite.hall",
+        )
+        assert said.response.speech["plain"]["speech"] == "Started a Focus Session."
 
         assert "gave" in await hub.ask("disconnectHome")
         await hass.async_block_till_done()

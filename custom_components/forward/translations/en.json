@@ -41,6 +41,11 @@
     }
   },
   "entity": {
+    "conversation": {
+      "coach": {
+        "name": "Coach"
+      }
+    },
     "sensor": {
       "now": {
         "name": "Under way",

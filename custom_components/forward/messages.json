@@ -437,7 +437,7 @@
       "additionalProperties": false
     },
     "forward/asks/subscribe event": {
-      "description": "A tick on one of Forward's lists, or one of its actions. None says a line to the Coach.",
+      "description": "A tick on one of Forward's lists, one of its actions, or a line said to the Coach on a voice device (`say_to_coach`), which no automation can send.",
       "type": "object",
       "required": [
         "ask",
@@ -461,7 +461,8 @@
             "finish_task",
             "check_off_habit",
             "add_task",
-            "tell_me"
+            "tell_me",
+            "say_to_coach"
           ]
         },
         "with": {
@@ -484,6 +485,17 @@
             },
             "words": {
               "type": "string"
+            },
+            "text": {
+              "type": "string",
+              "description": "What was said on the voice device."
+            },
+            "place": {
+              "description": "The voice device, by its entity or, with none, its device; its name, and its room.",
+              "type": "object",
+              "required": ["id", "name"],
+              "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "area": { "type": "string" } },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false
@@ -512,6 +524,18 @@
         "problem": {
           "type": "string",
           "description": "Why it was not done, in words. Left out, it was."
+        },
+        "taken": {
+          "const": true,
+          "description": "Forward has the line said, and nobody else is to answer it. The answer follows in another. One Forward cannot take is given its `problem` with no `taken` before it."
+        },
+        "words": {
+          "type": "string",
+          "description": "What the Coach answers, to be said there."
+        },
+        "more": {
+          "type": "boolean",
+          "description": "Whether it waits for a word back, so the device listens again."
         }
       },
       "additionalProperties": false

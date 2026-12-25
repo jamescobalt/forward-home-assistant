@@ -94,7 +94,11 @@ async def test_each_part_is_there_only_while_it_is_shown(
     hass: HomeAssistant, hub: Hub
 ) -> None:
     def ours() -> set[str]:
-        return {each for each in hass.states.async_entity_ids() if ".forward_" in each}
+        return {
+            each
+            for each in hass.states.async_entity_ids()
+            if ".forward_" in each and not each.startswith("conversation.")
+        }
 
     await hub.show()
     assert ours() == set()

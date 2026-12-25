@@ -16,7 +16,12 @@ from . import pairing, services, websocket
 from .const import CONF_USER_ID, DOMAIN
 from .shown import ForwardEntry, Shown
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.TODO]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.CONVERSATION,
+    Platform.SENSOR,
+    Platform.TODO,
+]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 

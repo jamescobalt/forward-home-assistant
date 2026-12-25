@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -32,6 +33,17 @@ type ForwardEntry = ConfigEntry[Shown]
 PARTS = ("under", "today", "habits", "coming")
 # How long Forward is waited for.
 ANSWERS_WITHIN = 10
+# A line said to the Coach: how soon Forward says it has it, and how long the Coach may take.
+TAKES_WITHIN = 4
+COACH_WITHIN = 45
+
+
+@dataclass(frozen=True)
+class Turn:
+    """What the Coach answered, and whether it waits for a word back."""
+
+    words: str
+    more: bool = False
 
 
 class Shown:
@@ -45,6 +57,8 @@ class Shown:
         self.parts: dict[str, dict[str, Any]] | None = None
         self._tell: Callable[[dict[str, Any]], None] | None = None
         self._waiting: dict[str, asyncio.Future[str | None]] = {}
+        self._taken: dict[str, asyncio.Event] = {}
+        self._turns: dict[str, Turn] = {}
 
     @callback
     def follow(self, tell: Callable[[dict[str, Any]], None]) -> Callable[[], None]:
@@ -71,7 +85,11 @@ class Shown:
         self.parts = parts
         registry = er.async_get(self.hass)
         for each in er.async_entries_for_config_entry(registry, self.entry_id):
-            if each.unique_id.split("-")[0] not in parts:
+            # The Coach is there to talk to whatever is shown.
+            if (
+                each.domain != "conversation"
+                and each.unique_id.split("-")[0] not in parts
+            ):
                 registry.async_remove(each.entity_id)
         async_dispatcher_send(self.hass, self.signal)
 
@@ -80,6 +98,52 @@ class Shown:
         """Forward did what was asked, or says why not."""
         if (waiting := self._waiting.get(ask)) and not waiting.done():
             waiting.set_result(problem)
+
+    @callback
+    def said(self, ask: str, turn: Turn) -> None:
+        """The Coach answered a line."""
+        if ask in self._waiting:
+            self._turns[ask] = turn
+        self.answered(ask, None)
+
+    @callback
+    def taken(self, ask: str) -> None:
+        """Forward has a line, and is answering it."""
+        if event := self._taken.get(ask):
+            event.set()
+
+    async def talk(self, **given: Any) -> Turn | None:
+        """Say a line to the Coach. Nothing when Forward does not have it, so another may answer it.
+
+        Once Forward has it nobody else is asked: a command would be done twice.
+        """
+        if self._tell is None:
+            return None
+        ask = uuid4().hex
+        waiting = self._waiting[ask] = self.hass.loop.create_future()
+        taken = self._taken[ask] = asyncio.Event()
+        try:
+            self._tell({"ask": ask, "do": "say_to_coach", "with": given})
+            has_it = self.hass.async_create_task(taken.wait())
+            await asyncio.wait(
+                {has_it, waiting},
+                timeout=TAKES_WITHIN,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            has_it.cancel()
+            if not taken.is_set():
+                return None
+            async with asyncio.timeout(COACH_WITHIN):
+                problem = await waiting
+            return self._turns.pop(ask, None) or Turn(problem or "")
+        except TimeoutError as late:
+            raise _lost() from late
+        finally:
+            if waiting.done() and not waiting.cancelled():
+                waiting.exception()
+            del self._waiting[ask]
+            del self._taken[ask]
+            self._turns.pop(ask, None)
 
     async def ask(self, do: str, **given: Any) -> None:
         """Have Forward do one thing of its own, or say why it could not be done."""

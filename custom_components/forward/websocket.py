@@ -16,6 +16,7 @@ import voluptuous as vol
 from . import doing, home, moments, pairing, past, speech, used
 from .const import CONF_USER_ID, DOMAIN, READS_FROM, VERSION, cannot_talk
 from .sensor import UNDER_WAY
+from .shown import Turn
 
 # The most things one command may name.
 MOST_AT_ONCE = 50
@@ -364,6 +365,9 @@ def asks(
         vol.Required("type"): "forward/asks/answer",
         vol.Required("ask"): str,
         vol.Optional("problem"): str,
+        vol.Optional("taken"): True,
+        vol.Optional("words"): str,
+        vol.Optional("more"): bool,
     }
 )
 @forward_only
@@ -375,7 +379,14 @@ def answer(
 ) -> None:
     """Forward says what came of something asked of it."""
     if entry := _entry(hass):
-        entry.runtime_data.answered(msg["ask"], msg.get("problem"))
+        if "taken" in msg:
+            entry.runtime_data.taken(msg["ask"])
+        elif "words" in msg:
+            entry.runtime_data.said(
+                msg["ask"], Turn(msg["words"], msg.get("more", False))
+            )
+        else:
+            entry.runtime_data.answered(msg["ask"], msg.get("problem"))
     connection.send_result(msg["id"])
 
 
