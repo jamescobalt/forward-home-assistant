@@ -13,7 +13,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
-from . import doing, home, moments, pairing, past, speech, used
+from . import doing, home, moments, pairing, past, speech, still, used
 from .const import CONF_USER_ID, DOMAIN, READS_FROM, VERSION, cannot_talk
 from .sensor import UNDER_WAY
 from .shown import Turn
@@ -34,6 +34,7 @@ def register(hass: HomeAssistant) -> None:
         home_used,
         do,
         say,
+        camera_still,
         moment_start,
         moment_back,
         shown,
@@ -220,6 +221,28 @@ async def say(
         connection.send_error(msg["id"], refused.code, refused.words)
         return
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "forward/still",
+        vol.Required("camera"): cv.entity_id,
+    }
+)
+@forward_only
+@websocket_api.async_response
+async def camera_still(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Give what a camera sees now."""
+    try:
+        picture = await still.still(hass, msg["camera"])
+    except doing.Refused as refused:
+        connection.send_error(msg["id"], refused.code, refused.words)
+        return
+    connection.send_result(msg["id"], picture)
 
 
 @websocket_api.websocket_command(

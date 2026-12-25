@@ -211,6 +211,20 @@
       },
       "additionalProperties": false
     },
+    "forward/still request": {
+      "description": "What a camera sees now, fetched as the User asks.",
+      "type": "object",
+      "required": ["id", "type", "camera"],
+      "properties": { "id": { "type": "integer" }, "type": { "const": "forward/still" }, "camera": { "type": "string" } },
+      "additionalProperties": false
+    },
+    "forward/still answer": {
+      "description": "The picture, in base64, stored nowhere.",
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "enum": ["image/jpeg", "image/png", "image/webp"] }, "data": { "type": "string" } },
+      "additionalProperties": false
+    },
     "forward/say request": {
       "description": "Words to say on one speaker or voice device, in Home Assistant's own voice. `no_voice` where it has none, and `busy` where speaking would end what is playing there.",
       "type": "object",
