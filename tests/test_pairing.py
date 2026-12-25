@@ -1,6 +1,8 @@
 """Pairing by a short code."""
 
 from datetime import timedelta
+import hmac
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -11,6 +13,7 @@ from custom_components.forward import pairing
 from custom_components.forward.const import CONF_USER_ID, DOMAIN
 
 from .conftest import Forward, fits
+from .test_home import ask
 
 
 async def account(hass: HomeAssistant) -> list:
@@ -153,3 +156,59 @@ async def test_a_window_gone_before_it_was_done_leaves_no_account(
     assert await account(forward.hass) == []
     assert (await forward.pair(code))[0] == 200
     assert forward.sign_in != left
+
+
+async def test_it_shows_it_is_the_home_a_sign_in_is_of_and_tells_nothing_of_it(
+    paired: Forward,
+) -> None:
+    client = await paired.web()
+    nonce = "n" * 48
+
+    async def prove(**asked: Any) -> dict[str, Any]:
+        fits("POST /api/forward/prove request", asked)
+        answered = await client.post("/api/forward/prove", json=asked)
+        return fits("POST /api/forward/prove answer", await answered.json())
+
+    mine = hmac.new(
+        paired.sign_in.encode(), f"forward {nonce}".encode(), "sha256"
+    ).hexdigest()
+    answer = await prove(nonce=nonce)
+    assert answer["proofs"] == [mine]
+    assert paired.sign_in not in str(answer)
+    for body in ('{"nonce": "short"}', '{"nonce": 4}', "[]", "x" * 5000):
+        refused = await client.post("/api/forward/prove", data=body)
+        assert refused.status == 400
+    # Removed, it is that home still, and has no sign-in to show.
+    [entry] = paired.hass.config_entries.async_entries(DOMAIN)
+    await paired.hass.config_entries.async_remove(entry.entry_id)
+    assert (await prove(nonce=nonce)) == {"home": answer["home"], "proofs": []}
+
+
+async def test_a_new_sign_in_works_beside_the_old_until_the_old_is_ended(
+    paired: Forward,
+) -> None:
+    before = await paired.connect()
+    first = paired.sign_in
+    made = await ask(before, "forward/sign-in/new")
+    # Asked again, as after an answer that was lost, there is still one new one.
+    made = await ask(before, "forward/sign-in/new")
+    paired.sign_in = fits("forward/sign-in/new answer", made["result"])["sign_in"]
+    after = await paired.connect()
+    [user] = await account(paired.hass)
+    assert len(user.refresh_tokens) == 2
+    assert (await ask(after, "forward/sign-in/only"))["success"]
+    await before.receive()
+    assert before.closed
+    assert (await ask(after, "forward/automations"))["success"]
+    paired.sign_in = first
+    assert await paired.access() is None
+
+
+async def test_it_shows_so_as_soon_as_the_code_is_taken(forward: Forward) -> None:
+    # Forward connects before the window that showed the code has taken its last step.
+    forward.window_open = False
+    code, _ = await forward.show_code()
+    assert (await forward.pair(code))[0] == 200
+    client = await forward.web()
+    answered = await client.post("/api/forward/prove", json={"nonce": "n" * 48})
+    assert len((await answered.json())["proofs"]) == 1

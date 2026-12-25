@@ -88,6 +88,11 @@
       "properties": { "forward": { "const": true }, "version": { "$ref": "#/$defs/version" }, "reads_from": { "$ref": "#/$defs/version" }, "pairing": { "type": "boolean" } },
       "additionalProperties": false
     },
+    "POST /api/forward/prove request": {"description": "Asked before a sign-in is sent to an address that is not encrypted, which on another network may be anyone's.", "type": "object", "required": ["nonce"], "properties": {"nonce": {"type": "string"}}, "additionalProperties": false},
+    "POST /api/forward/prove answer": {"description": "Which home this is, and for each sign-in of the account named Forward the HMAC-SHA-256, in hexadecimal, of `forward <nonce>` under it.", "type": "object", "required": ["home", "proofs"], "properties": {"home": {"type": "string"}, "proofs": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false},
+    "forward/sign-in/new request": {"description": "Makes the account another sign-in. The one in use goes on.", "type": "object", "required": ["id", "type"], "properties": {"id": {"type": "integer"}, "type": {"const": "forward/sign-in/new"}}, "additionalProperties": false},
+    "forward/sign-in/new answer": {"description": "The new sign-in.", "type": "object", "required": ["sign_in"], "properties": {"sign_in": {"type": "string"}}, "additionalProperties": false},
+    "forward/sign-in/only request": {"description": "Ends every sign-in of the account but the one this connection was opened with. Answered with nothing once done.", "type": "object", "required": ["id", "type"], "properties": {"id": {"type": "integer"}, "type": {"const": "forward/sign-in/only"}}, "additionalProperties": false},
     "POST /api/forward/pair request": {
       "description": "The code Home Assistant shows, typed into Forward.",
       "type": "object",

@@ -58,6 +58,8 @@ def register(hass: HomeAssistant) -> None:
         asks,
         answer,
         leave,
+        sign_in_new,
+        sign_in_only,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -657,6 +659,32 @@ def answer(
             )
         else:
             entry.runtime_data.answered(msg["ask"], msg.get("problem"))
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "forward/sign-in/new"})
+@forward_only
+@websocket_api.async_response
+async def sign_in_new(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Give Forward another sign-in. The one it has goes on until Forward says the new one works."""
+    made = await pairing.new_sign_in(hass, connection.user, connection.refresh_token_id)
+    connection.send_result(msg["id"], {"sign_in": made})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "forward/sign-in/only"})
+@forward_only
+@callback
+def sign_in_only(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """End every sign-in of Forward's but the one this connection was opened with."""
+    pairing.end_other_sign_ins(hass, connection.user, connection.refresh_token_id)
     connection.send_result(msg["id"])
 
 

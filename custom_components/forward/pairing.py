@@ -115,6 +115,22 @@ async def make_account(hass: HomeAssistant) -> tuple[User, str]:
     return user, sign_in.token
 
 
+async def new_sign_in(hass: HomeAssistant, user: User, keep: str | None) -> str:
+    """Make the account another sign-in, beside the one in use. The one in use ends once the new one was seen to work."""
+    end_other_sign_ins(hass, user, keep)
+    return (await hass.auth.async_create_refresh_token(user)).token
+
+
+@callback
+def end_other_sign_ins(hass: HomeAssistant, user: User, keep: str | None) -> None:
+    """End every sign-in of the account but the one in use, which closes what they had open."""
+    if keep is None:
+        return
+    for sign_in in list(user.refresh_tokens.values()):
+        if sign_in.id != keep:
+            hass.auth.async_remove_refresh_token(sign_in)
+
+
 async def remove_account(hass: HomeAssistant, user_id: str) -> None:
     """Remove the account, which ends its sign-in and closes what it had open."""
     if (user := await hass.auth.async_get_user(user_id)) is None:
@@ -124,14 +140,22 @@ async def remove_account(hass: HomeAssistant, user_id: str) -> None:
     await hass.auth.async_remove_user(user)
 
 
+async def accounts(hass: HomeAssistant) -> list[User]:
+    """Every account named Forward made here, one just made for a window still open among them."""
+    return [
+        user
+        for user in await hass.auth.async_get_users()
+        if user.system_generated and user.name == ACCOUNT_NAME
+    ]
+
+
 async def remove_left_accounts(hass: HomeAssistant) -> None:
     """Remove an account made for a window that was gone before it was kept.
 
     Called only while Forward is not connected, when none of them is anyone's.
     """
-    for user in await hass.auth.async_get_users():
-        if user.system_generated and user.name == ACCOUNT_NAME:
-            await remove_account(hass, user.id)
+    for user in await accounts(hass):
+        await remove_account(hass, user.id)
 
 
 @callback
@@ -142,6 +166,7 @@ def register_views(hass: HomeAssistant) -> None:
     hass.data[DATA_VIEWS] = True
     hass.http.register_view(HelloView)
     hass.http.register_view(PairView)
+    hass.http.register_view(ProveView)
 
 
 class HelloView(HomeAssistantView):
@@ -212,3 +237,35 @@ class PairView(HomeAssistantView):
 
     def _refuse(self, why: str, status: int) -> web.Response:
         return self.json({"error": why}, status_code=status)
+
+
+class ProveView(HomeAssistantView):
+    """Shows that this is the home Forward was given its sign-in by, before the sign-in is sent.
+
+    On a network of somebody else's, the address of the home may be anything. Each sign-in of the account answers with
+    what only it can make of the words asked, and none of them is told.
+    """
+
+    url = "/api/forward/prove"
+    name = "api:forward:prove"
+    requires_auth = False
+
+    async def post(self, request: web.Request) -> web.Response:
+        """Answer whoever asks: only the holder of a sign-in can read anything in it."""
+        hass = request.app[KEY_HASS]
+        try:
+            if (request.content_length or 0) > MOST_BYTES:
+                raise ValueError
+            nonce = (await request.json())["nonce"]
+            if not isinstance(nonce, str) or not 32 <= len(nonce) <= 128:
+                raise ValueError
+        except ValueError, KeyError, TypeError:
+            return self.json({"error": "bad_request"}, status_code=400)
+        proofs = [
+            hmac.new(
+                sign_in.token.encode(), f"forward {nonce}".encode(), "sha256"
+            ).hexdigest()
+            for user in await accounts(hass)
+            for sign_in in user.refresh_tokens.values()
+        ]
+        return self.json({"home": await instance_id.async_get(hass), "proofs": proofs})
