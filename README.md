@@ -6,10 +6,14 @@ Connects [Forward](https://movemeforward.com) to your Home Assistant. Forward ca
 
 You need to be an administrator of your Home Assistant, on version 2026.10 or later.
 
-1. In HACS, add `jamescobalt/forward-home-assistant` as a custom repository of the kind Integration, and download **Forward**.
-2. Restart Home Assistant.
+1. Under **Settings → Marketplace**, choose **Add from link**, enter `jamescobalt/forward-home-assistant` and add it. Home Assistant asks you to connect a GitHub account for this. Then open **Forward** in the list and install it. On Home Assistant 2026.10, add it to HACS as a custom repository in the same way.
+2. Restart Home Assistant if it asks you to. After an update, always restart it.
 3. Under **Settings → Devices & services**, choose **Add integration**, then **Forward**. It shows a code, good for ten minutes and good once.
 4. In Forward, open **Settings → Integrations → Home Assistant**, choose your Home Assistant, and type the code.
+
+### A version still being tried
+
+A pre-release goes with a version of Forward that is not out yet. To get one, open **Forward** in the Marketplace and choose **Install another version** from its three dots menu.
 
 ## What it does
 
